@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '@/api/client';
-import { eventsApi, ordersApi, ticketsApi } from '@/api/endpoints';
+import { eventsApi, ordersApi, organizerApi, ticketsApi } from '@/api/endpoints';
 import { ErrorState, FormAlert } from '@/components/PageState';
 import { Seo } from '@/components/Seo';
 import { EventDetailSkeleton } from '@/components/Skeletons';
@@ -209,6 +209,7 @@ export function EventDetailPage() {
   const { slug = '' } = useParams();
   const { user } = useAuth();
   const event = useFetch(() => eventsApi.get(slug) as Promise<RawEventResponse>, slug);
+  const [cancelledId, setCancelledId] = useState<string | null>(null);
 
   if (event.status === 'loading') return <EventDetailSkeleton />;
   if (event.status === 'error') {
@@ -224,8 +225,16 @@ export function EventDetailPage() {
     );
   }
 
-  const e = normalizeEventDetail(event.data, user?.id);
+  const base = normalizeEventDetail(event.data, user?.id);
+  // After a successful cancel, show the cancelled state at once (the server agrees on reload).
+  const e: EventDetailView = cancelledId === base.id ? { ...base, status: 'anulat' } : base;
   const isCancelled = e.status === 'cancelled' || e.status === 'anulat' || e.status === 'inactiv';
+  const isPast = new Date(e.startsAt) <= new Date();
+  const canCancel =
+    user != null &&
+    !isCancelled &&
+    !isPast &&
+    (user.role === 'admin' || (user.role === 'organizer' && e.organizer.id === user.id));
   const locationLabel = formatLocation(e.venue, e.city);
   const timeRange =
     e.endsAt && e.endsAt !== e.startsAt
@@ -241,6 +250,11 @@ export function EventDetailPage() {
         type="article"
       />
       <EventJsonLd event={e} />
+      {isCancelled && (
+        <div role="status" className="border-b border-border bg-card">
+          <p className="mx-auto max-w-[1200px] px-4 py-3 font-semibold md:px-8">Eveniment anulat</p>
+        </div>
+      )}
       <div className="surface-ink">
         <div className="mx-auto grid max-w-[1200px] gap-8 px-4 py-10 md:grid-cols-[1.2fr_1fr] md:items-end md:px-8 md:py-16">
           <div className="grid content-start gap-4">
@@ -276,8 +290,9 @@ export function EventDetailPage() {
             <p className="max-w-[60ch] text-lg whitespace-pre-line">{e.description}</p>
           </div>
         </div>
-        <aside className="md:sticky md:top-24 md:self-start">
+        <aside className="grid gap-4 md:sticky md:top-24 md:self-start">
           <PurchaseCard event={e} />
+          {canCancel && <CancelEventSection event={e} onCancelled={() => setCancelledId(e.id)} />}
         </aside>
       </div>
     </article>
@@ -327,6 +342,73 @@ function Fact({ icon: Icon, label, value }: { icon: typeof MapPin; label: string
         {label}
       </dt>
       <dd className="font-mono font-medium">{value}</dd>
+    </div>
+  );
+}
+
+function CancelEventSection({
+  event,
+  onCancelled,
+}: {
+  event: EventDetailView;
+  onCancelled: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const cancelEvent = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await organizerApi.cancelEvent(event.id);
+      onCancelled();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not cancel the event.');
+      setBusy(false);
+    }
+  };
+
+  if (!confirming) {
+    return (
+      <div className="grid gap-3 rounded-[16px] border border-border p-5">
+        <p className="type-label text-muted-foreground">Manage event</p>
+        <Button type="button" variant="outline" onClick={() => setConfirming(true)}>
+          Cancel event
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby="cancel-event-title"
+      className="grid gap-4 rounded-[16px] border border-border p-5"
+    >
+      <p id="cancel-event-title" className="type-h3">
+        Cancel this event?
+      </p>
+      <p className="text-muted-foreground">
+        Attendees will see that “{event.title}” is cancelled. This cannot be undone.
+      </p>
+      {error && <FormAlert>{error}</FormAlert>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" onClick={cancelEvent} disabled={busy}>
+          {busy ? 'Cancelling' : 'Yes, cancel event'}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setConfirming(false);
+            setError(null);
+          }}
+        >
+          Keep event
+        </Button>
+      </div>
     </div>
   );
 }

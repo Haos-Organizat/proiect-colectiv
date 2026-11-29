@@ -149,6 +149,12 @@ Clears the session. **200** `{ "message": "..." }`.
 - `data_ora` in the future, `numar_locuri` 1 to 10,000, `poza` optional.
 - **201** the event, saved in the `events` table. **400** `{ "errors": ... }`, **401** logged out, **403** not an organizer.
 - Not stored yet although the form collects them: end time, price, max tickets per order, draft/published status.
+#### `POST /api/evenimente/{id}/anulare` (organizator, admin)
+No body. Cancels the event: its status becomes `anulat`.
+- Allowed for the event's creator and for admins. An event that already took place, or is already cancelled, cannot be cancelled.
+- **200** the event, with `"status": "anulat"`. **401** logged out, **403** not an organizer or admin, or not the creator of this event, **404** unknown id, **409** the event already took place or is already cancelled. Errors look like `{ "error": "..." }`.
+- A cancelled event no longer appears in `GET /api/evenimente`, but `GET /api/evenimente/{id}` still returns it, with `"status": "anulat"`, so its page can show that it is cancelled.
+- Attendees are not emailed yet (see #39).
 
 ---
 
@@ -161,6 +167,7 @@ Sections below describe what the frontend calls for the remaining screens.
 #### `GET /api/events?category=&q=`
 Home page (first 6) and the events list.
 - Only `published` events whose `endsAt` is in the future.
+- Cancelled events are not listed.
 - `category` (optional): one of the categories above.
 - `q` (optional): case-insensitive match on title, venue and city.
 - Sorted by `startsAt` ascending.
@@ -170,8 +177,8 @@ Pagination is not needed yet. If you add it later, use `?limit=&cursor=` and tel
 
 #### `GET /api/events/:slug`
 Event detail page.
-- **200** `EventDetail`
-- **404** if the slug does not exist or the event is not `published`.
+- **200** `EventDetail`, including `status`. A cancelled event is still returned, with `status` `cancelled` (the Flask backend sends `anulat`), so its page can say it is cancelled.
+- **404** if the slug does not exist or the event is a draft.
 
 ---
 
