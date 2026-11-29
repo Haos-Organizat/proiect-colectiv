@@ -38,6 +38,9 @@ const AdminPage = lazy(() => import('@/pages/AdminPage').then((m) => ({ default:
 const AdminRequestsPage = lazy(() =>
   import('@/pages/AdminRequestsPage').then((m) => ({ default: m.AdminRequestsPage })),
 );
+const AdminUsersPage = lazy(() =>
+  import('@/pages/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })),
+);
 const OrganizerDashboardPage = lazy(() =>
   import('@/pages/organizer/OrganizerDashboardPage').then((m) => ({
     default: m.OrganizerDashboardPage,
@@ -172,6 +175,14 @@ const router = createBrowserRouter([
         element: (
           <RequireAuth role="admin">
             <AdminRequestsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: '/admin/utilizatori',
+        element: (
+          <RequireAuth role="admin">
+            <AdminUsersPage />
           </RequireAuth>
         ),
       },

@@ -80,3 +80,29 @@ class UserRepository:
         }
         self.supabase.table("users").update(user_data).eq("id", int(user.id)).execute()
         return user
+
+    def lista_admin(self) -> list[dict[str, Any]]:
+        response: Any = (
+            self.supabase.table("users")
+            .select("id, first_name, last_name, email, role, status, created_at")
+            .order("created_at", desc=True)
+            .execute()
+        )
+        return list(response.data or [])
+
+    def seteaza_status(self, user_id: int, status: str) -> dict[str, Any] | None:
+        response: Any = (
+            self.supabase.table("users").update({"status": status}).eq("id", int(user_id)).execute()
+        )
+        if not response.data:
+            return None
+        u: Any = response.data[0]
+        return {
+            "id": u["id"],
+            "first_name": u["first_name"],
+            "last_name": u["last_name"],
+            "email": u["email"],
+            "role": u["role"],
+            "status": u["status"],
+            "created_at": u.get("created_at"),
+        }

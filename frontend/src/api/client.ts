@@ -5,6 +5,8 @@ export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
 
 const API_BASE = '/api';
 
+export const UNAUTHORIZED_EVENT = 'uniconnect:unauthorized';
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -60,6 +62,7 @@ export async function request<T>(
 
   if (res.status === 204) return undefined as T;
   const data: unknown = await res.json().catch(() => null);
+  if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (!res.ok) throw new ApiError(res.status, toErrorBody(res.status, data));
   return data as T;
 }

@@ -42,7 +42,10 @@ from backend.infrastructure.user_repository import UserRepository
 def load_user(user_id):
     supabase_obj = getattr(app, "supabase_client", supabase)
     repo = UserRepository(supabase_obj)
-    return repo.get_by_id(user_id)
+    user = repo.get_by_id(user_id)
+    if user is None or not user.is_active:
+        return None
+    return user
 
 
 # Conexiunea Supabase
@@ -62,10 +65,12 @@ app.supabase_client = supabase
 from backend.server.routes.auth import auth_bp
 from backend.server.routes.cereri_organizator import cereri_organizator_bp
 from backend.server.routes.evenimente import evenimente_bp
+from backend.server.routes.utilizatori import utilizatori_bp
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(evenimente_bp)
 app.register_blueprint(cereri_organizator_bp)
+app.register_blueprint(utilizatori_bp)
 
 
 @app.route("/api/health", methods=["GET"])

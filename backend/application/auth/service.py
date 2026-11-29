@@ -48,8 +48,8 @@ class AuthService:
             return {"error": "Email sau parolă greșite", "code": 401}
 
         # 3. Dacă contul este dezactivat -> returnăm eroare 403
-        if getattr(user, "status", "activ") == "dezactivat":
-            return {"error": "Cont dezactivat", "code": 403}
+        if not user.is_active:
+            return {"error": "Contul tău a fost dezactivat.", "code": 403}
 
         # 4. Dacă totul este corect, returnăm utilizatorul
         return {"user": user, "code": 200}
