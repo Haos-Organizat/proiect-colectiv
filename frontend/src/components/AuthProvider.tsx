@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ApiError } from '@/api/client';
+import { ApiError, UNAUTHORIZED_EVENT } from '@/api/client';
 import { authApi } from '@/api/endpoints';
 import { AuthContext } from '@/hooks/useAuth';
 import type { User } from '@/types/api';
@@ -21,6 +21,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
+  }, []);
+
+  // client.ts announces every 401: the session expired or the account was deactivated.
+  useEffect(() => {
+    const onUnauthorized = () => setUser(null);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
 
   const logout = async () => {

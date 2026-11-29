@@ -178,7 +178,7 @@ const router = createBrowserRouter([
           </RequireAuth>
         ),
       },
-            {
+      {
         path: '/admin/utilizatori',
         element: (
           <RequireAuth role="admin">
