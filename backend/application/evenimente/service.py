@@ -68,8 +68,12 @@ class EvenimentService:
         return {"eveniment": details, "code": 200}
 
     def list_evenimente(
-        self, categorie: str | None = None, query: str | None = None
-    ) -> list[dict[str, Any]]:
+        self,
+        categorie: str | None = None,
+        query: str | None = None,
+        page: int | None = None,
+        per_page: int = 12,
+    ) -> list[dict[str, Any]] | dict[str, Any]:
         list_fn = getattr(self.eveniment_repository, "list_all", None)
         evenimente: list[Eveniment] = list_fn() if callable(list_fn) else []
         cat_filter = (categorie or "").strip().lower()
@@ -144,7 +148,24 @@ class EvenimentService:
             item = ev.to_dict()
             item["locuri_ramase"] = max(0, ev.numar_locuri - active_count)
             result.append(item)
-        return result
+
+        if page is None:
+            return result
+
+        safe_per_page = max(1, min(per_page, 12))
+        total = len(result)
+        total_pages = max(1, (total + safe_per_page - 1) // safe_per_page)
+        safe_page = max(1, min(page, total_pages))
+        start = (safe_page - 1) * safe_per_page
+        end = start + safe_per_page
+
+        return {
+            "items": result[start:end],
+            "page": safe_page,
+            "per_page": safe_per_page,
+            "total": total,
+            "total_pages": total_pages,
+        }
 
     def create_eveniment(self, data: dict[str, Any]) -> dict[str, Any]:
         errors = EvenimentValidator.validate(data)

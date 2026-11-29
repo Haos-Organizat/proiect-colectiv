@@ -41,7 +41,7 @@ def get_categorii() -> tuple[Any, int]:
 @evenimente_bp.route("/api/evenimente", methods=["GET"])
 @evenimente_bp.route("/api/events", methods=["GET"])
 def list_evenimente() -> tuple[Any, int]:
-    """Returnează lista de evenimente filtrată opțional după categorie și căutare."""
+    """Returnează lista de evenimente filtrată opțional după categorie, căutare și paginare."""
     import backend.api.index as api_index
 
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
@@ -50,8 +50,34 @@ def list_evenimente() -> tuple[Any, int]:
 
     categorie = request.args.get("category") or request.args.get("categorie")
     query = request.args.get("q") or request.args.get("titlu")
-    return jsonify(service.list_evenimente(categorie=categorie, query=query)), 200
+    raw_page = request.args.get("page")
+    raw_per_page = request.args.get("per_page")
 
+    page: int | None = None
+    if raw_page is not None:
+        try:
+            page = int(raw_page)
+        except ValueError:
+            page = 1
+
+    per_page = 12
+    if raw_per_page is not None:
+        try:
+            per_page = int(raw_per_page)
+        except ValueError:
+            per_page = 12
+
+    return (
+        jsonify(
+            service.list_evenimente(
+                categorie=categorie,
+                query=query,
+                page=page,
+                per_page=per_page,
+            )
+        ),
+        200,
+    )
 
 @evenimente_bp.route("/api/evenimente/<event_id>", methods=["GET"])
 @evenimente_bp.route("/api/events/<event_id>", methods=["GET"])
