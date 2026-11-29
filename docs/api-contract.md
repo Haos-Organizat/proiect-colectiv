@@ -164,12 +164,14 @@ Sections below describe what the frontend calls for the remaining screens.
 
 ### Public events
 
-#### `GET /api/events?category=&q=`
+#### `GET /api/events?category=&period=&q=`
 Home page (first 6) and the events list.
 - Only `published` events whose `endsAt` is in the future.
 - Cancelled events are not listed.
-- `category` (optional): one of the categories above.
+- `category` (optional): one of the categories above (backend also accepts `categorie`).
+- `period` (optional): `today`, `week` (Monday to Sunday), `month` (current calendar month), or `any` (default). Backend also accepts `perioada` with `azi`, `săptămâna asta`, `luna asta`, `oricând`.
 - `q` (optional): case-insensitive match on title, venue and city.
+- Filters combine with each other and with search (`q`).
 - Sorted by `startsAt` ascending.
 - **200** `EventSummary[]` (empty array when nothing matches, not 404).
 

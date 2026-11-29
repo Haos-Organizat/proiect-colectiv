@@ -28,6 +28,10 @@ export const EVENT_CATEGORIES = [
 
 export type EventCategory = (typeof EVENT_CATEGORIES)[number];
 
+export const EVENT_PERIODS = ['today', 'week', 'month', 'any'] as const;
+
+export type EventPeriod = (typeof EVENT_PERIODS)[number];
+
 export interface Money {
   /** Integer in minor units: 4500 means 45.00. */
   amount: number;

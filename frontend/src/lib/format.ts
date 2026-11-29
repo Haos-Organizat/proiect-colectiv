@@ -1,4 +1,4 @@
-import type { EventCategory, Money } from '@/types/api';
+import type { EventCategory, EventPeriod, Money } from '@/types/api';
 
 const LOCALE = 'en-GB';
 const TIME_ZONE = 'Europe/Bucharest';
@@ -49,6 +49,13 @@ export const CATEGORY_LABELS: Record<EventCategory, string> = {
   volunteering: 'Volunteering',
   education: 'Education',
   other: 'Other',
+};
+
+export const PERIOD_LABELS: Record<EventPeriod, string> = {
+  today: 'Azi',
+  week: 'Săptămâna asta',
+  month: 'Luna asta',
+  any: 'Oricând',
 };
 
 /** Trims text to a search-snippet friendly length without cutting a word in half. */
