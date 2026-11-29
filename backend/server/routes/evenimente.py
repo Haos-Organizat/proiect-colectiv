@@ -100,3 +100,22 @@ def create_eveniment() -> tuple[Any, int]:
         return jsonify({"errors": result["errors"]}), int(result["code"])
 
     return jsonify(result["eveniment"]), int(result["code"])
+
+
+@evenimente_bp.route("/api/evenimente/<event_id>/anulare", methods=["POST"])
+@rol_necesar("organizator")
+def anuleaza_eveniment(event_id: str) -> tuple[Any, int]:
+    import backend.api.index as api_index
+
+    supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
+    repo = EvenimentRepository(supabase_obj)
+    service = EvenimentService(eveniment_repository=repo)
+
+    result = service.anuleaza_eveniment(
+        event_id,
+        user_id=getattr(current_user, "id", None),
+        user_role=getattr(current_user, "role", None),
+    )
+    if "error" in result:
+        return jsonify({"error": result["error"]}), int(result["code"])
+    return jsonify(result["eveniment"]), int(result["code"])

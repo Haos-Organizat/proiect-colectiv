@@ -308,3 +308,212 @@ def test_repository_maps_eveniment_to_events_table_columns() -> None:
         "status": "activ",
         "image_url": "https://example.com/cover.webp",
     }
+
+
+# ---------- Anulare eveniment ----------
+
+
+def _viitor() -> str:
+    return (datetime.now() + timedelta(days=7)).isoformat()
+
+
+def _trecut() -> str:
+    return (datetime.now() - timedelta(days=1)).isoformat()
+
+
+def _eveniment(data_ora: str, status: str = "activ", creator_id: int = 3) -> Eveniment:
+    return Eveniment(
+        id=None,
+        titlu="Concert de toamnă",
+        descriere="Concert organizat de studenți.",
+        categorie="cultură",
+        data_ora=data_ora,
+        loc="Cluj-Napoca",
+        numar_locuri=50,
+        organizatie_id=creator_id,
+        creator_id=creator_id,
+        status=status,
+    )
+
+
+def _repo(*evenimente: Eveniment) -> Any:
+    from backend.infrastructure.evenimente_repository import EvenimentRepository
+
+    repo = EvenimentRepository(supabase_client=None)
+    for ev in evenimente:
+        repo.save(ev)
+    return repo
+
+
+def test_anuleaza_eveniment_de_catre_creator() -> None:
+    repo = _repo(_eveniment(_viitor()))
+    service = EvenimentService(repo)
+
+    result = service.anuleaza_eveniment(1, user_id=3, user_role="organizator")
+
+    assert result["code"] == 200
+    assert result["eveniment"]["status"] == "anulat"
+    stored = repo.get_by_id(1)
+    assert stored is not None and stored.status == "anulat"
+
+
+def test_anuleaza_eveniment_de_catre_admin() -> None:
+    repo = _repo(_eveniment(_viitor(), creator_id=3))
+
+    result = EvenimentService(repo).anuleaza_eveniment(1, user_id=99, user_role="admin")
+
+    assert result["code"] == 200
+    assert result["eveniment"]["status"] == "anulat"
+
+
+def test_anuleaza_eveniment_refuzat_pentru_alt_utilizator() -> None:
+    repo = _repo(_eveniment(_viitor(), creator_id=3))
+    service = EvenimentService(repo)
+
+    for user_id, role in ((4, "organizator"), (2, "participant"), (None, None)):
+        result = service.anuleaza_eveniment(1, user_id=user_id, user_role=role)
+        assert result["code"] == 403
+
+    stored = repo.get_by_id(1)
+    assert stored is not None and stored.status == "activ"
+
+
+def test_anuleaza_eveniment_trecut_sau_deja_anulat_este_refuzat() -> None:
+    repo = _repo(_eveniment(_trecut()), _eveniment(_viitor(), status="anulat"))
+    service = EvenimentService(repo)
+
+    trecut = service.anuleaza_eveniment(1, user_id=3, user_role="organizator")
+    deja_anulat = service.anuleaza_eveniment(2, user_id=3, user_role="organizator")
+
+    assert trecut["code"] == 409
+    assert deja_anulat["code"] == 409
+
+
+def test_anuleaza_eveniment_inexistent_returns_404() -> None:
+    service = EvenimentService(_repo(_eveniment(_viitor())))
+
+    for event_id in (999, 0, -1, "abc", True):
+        result = service.anuleaza_eveniment(event_id, user_id=3, user_role="admin")
+        assert result["code"] == 404
+
+
+def test_list_evenimente_exclude_evenimentele_anulate() -> None:
+    repo = _repo(_eveniment(_viitor()), _eveniment(_viitor(), status="anulat"))
+
+    rezultat = EvenimentService(repo).list_evenimente()
+
+    assert [e["id"] for e in rezultat] == [1]
+
+
+def test_detalii_eveniment_anulat_raman_accesibile() -> None:
+    repo = _repo(_eveniment(_viitor(), status="anulat"))
+
+    result = EvenimentService(repo).get_eveniment_by_id(1)
+
+    assert result["code"] == 200
+    assert result["eveniment"]["status"] == "anulat"
+
+
+def _client_cu_utilizatori(monkeypatch: Any, repo: Any) -> Any:
+    app = api_index.app
+    app.config["TESTING"] = True
+
+    def _user(uid: int, email: str, role: str) -> User:
+        return User(
+            id=uid,
+            email=email,
+            password_hash=generate_password_hash("Parola123!"),
+            first_name="Test",
+            last_name=role.capitalize(),
+            role=role,
+            status="activ",
+        )
+
+    users = [
+        _user(2, "student@ubbcluj.ro", "participant"),
+        _user(3, "org@ubbcluj.ro", "organizator"),
+        _user(4, "alt.org@ubbcluj.ro", "organizator"),
+        _user(5, "admin@ubbcluj.ro", "admin"),
+    ]
+    users_by_id = {u.id: u for u in users}
+    users_by_email = {u.email: u for u in users}
+
+    class FakeUserRepo:
+        def __init__(self, _db: Any = None) -> None:
+            pass
+
+        def get_by_id(self, uid: int) -> User | None:
+            return users_by_id.get(int(uid))
+
+        def get_by_email(self, email: str) -> User | None:
+            return users_by_email.get(email)
+
+    monkeypatch.setattr("backend.api.index.UserRepository", FakeUserRepo)
+    monkeypatch.setattr("backend.server.routes.auth.UserRepository", FakeUserRepo)
+    monkeypatch.setattr(
+        "backend.server.routes.evenimente.EvenimentRepository", lambda _db=None: repo
+    )
+    monkeypatch.setattr(api_index, "supabase_client", None, raising=False)
+    monkeypatch.setattr(api_index, "supabase", None, raising=False)
+    return app.test_client()
+
+
+def _login(client: Any, email: str) -> None:
+    client.post("/api/auth/login", json={"email": email, "password": "Parola123!"})
+
+
+def test_api_anulare_eveniment_permisiuni(monkeypatch: Any) -> None:
+    repo = _repo(_eveniment(_viitor(), creator_id=3), _eveniment(_trecut(), creator_id=3))
+    client = _client_cu_utilizatori(monkeypatch, repo)
+
+    # 1. Neautentificat -> 401
+    assert client.post("/api/evenimente/1/anulare").status_code == 401
+
+    # 2. Participant -> 403
+    _login(client, "student@ubbcluj.ro")
+    assert client.post("/api/evenimente/1/anulare").status_code == 403
+    client.post("/api/auth/logout")
+
+    # 3. Alt organizator -> 403, evenimentul rămâne activ
+    _login(client, "alt.org@ubbcluj.ro")
+    assert client.post("/api/evenimente/1/anulare").status_code == 403
+    client.post("/api/auth/logout")
+    stored = repo.get_by_id(1)
+    assert stored is not None and stored.status == "activ"
+
+    # 4. Creatorul -> 200 și status "anulat"
+    _login(client, "org@ubbcluj.ro")
+    res_ok = client.post("/api/evenimente/1/anulare")
+    assert res_ok.status_code == 200
+    assert res_ok.get_json()["status"] == "anulat"
+
+    # 5. A doua anulare -> 409; eveniment trecut -> 409; inexistent -> 404
+    assert client.post("/api/evenimente/1/anulare").status_code == 409
+    assert client.post("/api/evenimente/2/anulare").status_code == 409
+    assert client.post("/api/evenimente/9999/anulare").status_code == 404
+
+
+def test_api_anulare_eveniment_de_catre_admin(monkeypatch: Any) -> None:
+    repo = _repo(_eveniment(_viitor(), creator_id=3))
+    client = _client_cu_utilizatori(monkeypatch, repo)
+
+    _login(client, "admin@ubbcluj.ro")
+    res = client.post("/api/evenimente/1/anulare")
+
+    assert res.status_code == 200
+    assert res.get_json()["status"] == "anulat"
+
+
+def test_api_eveniment_anulat_nu_apare_in_lista_dar_are_pagina(monkeypatch: Any) -> None:
+    repo = _repo(_eveniment(_viitor(), creator_id=3), _eveniment(_viitor(), creator_id=3))
+    client = _client_cu_utilizatori(monkeypatch, repo)
+
+    _login(client, "org@ubbcluj.ro")
+    assert client.post("/api/evenimente/1/anulare").status_code == 200
+
+    lista = client.get("/api/evenimente").get_json()
+    assert [e["id"] for e in lista] == [2]
+
+    detalii = client.get("/api/evenimente/1")
+    assert detalii.status_code == 200
+    assert detalii.get_json()["status"] == "anulat"
