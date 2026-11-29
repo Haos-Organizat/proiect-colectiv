@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 from backend.application.evenimente.validator import EvenimentValidator
@@ -123,6 +124,8 @@ class EvenimentService:
 
         result: list[dict[str, Any]] = []
         for ev in evenimente:
+            if ev.status == "anulat":
+                continue
             if allowed_cats and ev.categorie.strip().lower() not in allowed_cats:
                 continue
             if q_filter and q_filter not in f"{ev.titlu} {ev.loc}".lower():
@@ -170,3 +173,49 @@ class EvenimentService:
 
         saved_ev = self.eveniment_repository.save(ev)
         return {"eveniment": saved_ev.to_dict(), "code": 201}
+
+    @staticmethod
+    def _este_trecut(data_ora: str) -> bool:
+        try:
+            dt = datetime.fromisoformat(data_ora.strip())
+        except (ValueError, TypeError, AttributeError):
+            return False
+        now = datetime.now(UTC) if dt.tzinfo is not None else datetime.now()
+        return dt <= now
+
+    def anuleaza_eveniment(
+        self, event_id: Any, user_id: int | None, user_role: str | None
+    ) -> dict[str, Any]:
+        if isinstance(event_id, bool):
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+        try:
+            parsed_id = int(event_id)
+        except (ValueError, TypeError):
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+
+        ev = self.eveniment_repository.get_by_id(parsed_id) if parsed_id > 0 else None
+        if ev is None:
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+
+        este_admin = user_role == "admin"
+        este_creator = (
+            user_id is not None and ev.creator_id is not None and int(ev.creator_id) == int(user_id)
+        )
+        if not (este_admin or este_creator):
+            return {
+                "error": "Doar creatorul evenimentului sau un administrator îl poate anula.",
+                "code": 403,
+            }
+
+        if ev.status == "anulat":
+            return {"error": "Evenimentul este deja anulat.", "code": 409}
+        if self._este_trecut(ev.data_ora):
+            return {
+                "error": "Un eveniment care a avut deja loc nu mai poate fi anulat.",
+                "code": 409,
+            }
+
+        actualizat = self.eveniment_repository.update_status(parsed_id, "anulat")
+        if actualizat is None:
+            return {"error": "Evenimentul nu a putut fi anulat.", "code": 500}
+        return {"eveniment": actualizat.to_dict(), "code": 200}

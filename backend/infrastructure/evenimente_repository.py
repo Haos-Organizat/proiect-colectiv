@@ -47,6 +47,23 @@ class EvenimentRepository:
                 return ev
         return None
 
+    def update_status(self, event_id: int, status: str) -> Eveniment | None:
+        if self.supabase is not None:
+            response = (
+                self.supabase.table(self.TABLE)
+                .update({"status": status})
+                .eq("id", int(event_id))
+                .execute()
+            )
+            rows = getattr(response, "data", None) or []
+            return self.from_row(rows[0]) if rows else None
+
+        for ev in self._local_storage:
+            if ev.id == int(event_id):
+                ev.status = status
+                return ev
+        return None
+
     def list_all(self) -> list[Eveniment]:
         if self.supabase is not None:
             response = self.supabase.table(self.TABLE).select("*").execute()

@@ -6,6 +6,7 @@ import type {
   OrganizerEvent,
   Ticket,
   User,
+  EventStatus,
 } from '@/types/api';
 import { ApiError } from '../client';
 import type { EventPayload } from '../endpoints';
@@ -110,13 +111,14 @@ function summary(e: OrganizerEvent): EventSummary {
   return { id, slug, title, category, startsAt, endsAt, venue, city, imageUrl, price, ticketsLeft };
 }
 
-function detail(e: OrganizerEvent): EventDetail {
+function detail(e: OrganizerEvent): EventDetail & { status: EventStatus } {
   return {
     ...summary(e),
     description: e.description,
     organizer: e.organizer,
     capacity: e.capacity,
     maxPerOrder: e.maxPerOrder,
+    status: e.status,
   };
 }
 
@@ -211,7 +213,9 @@ const routes: [string, RegExp, Handler][] = [
     'GET',
     /^\/events\/([^/]+)$/,
     ({ params }) => {
-      const event = db.events.find((e) => e.slug === params[0] && e.status === 'published');
+      const event = db.events.find(
+        (e) => (e.slug === params[0] && e.status === 'published') || e.status === 'cancelled',
+      );
       if (!event) fail(404, 'not_found', 'This event does not exist or was removed.');
       return detail(event);
     },
@@ -338,6 +342,14 @@ const routes: [string, RegExp, Handler][] = [
     ({ params, body }) => {
       const event = ownEvent(params[0]);
       const input = body as Partial<EventPayload> | { status: 'cancelled' };
+      if ('status' in input && input.status === 'cancelled') {
+        if (event.status === 'cancelled') {
+          fail(409, 'already_cancelled', 'This event is already cancelled.');
+        }
+        if (new Date(event.startsAt) <= new Date()) {
+          fail(409, 'event_past', 'An event that already took place cannot be cancelled.');
+        }
+      }
       Object.assign(event, input);
       if ('capacity' in input && typeof input.capacity === 'number') {
         if (input.capacity < event.ticketsSold) {

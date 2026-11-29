@@ -84,6 +84,14 @@ export const organizerApi = {
       method: 'PATCH',
       body,
     }),
+  cancelEvent: (id: string): Promise<void> =>
+    USE_MOCKS
+      ? request<OrganizerEvent>(`/organizer/events/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: { status: 'cancelled' },
+        }).then(() => undefined)
+      : flaskEvents.cancel(id),
+
   uploadImage: (file: File) => {
     const form = new FormData();
     form.append('file', file);

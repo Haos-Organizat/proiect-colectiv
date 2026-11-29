@@ -214,6 +214,11 @@ export const flaskEvents = {
           locuri: 'capacity',
         }),
       ),
+  /** POST /api/evenimente/<id>/anulare. 403 unless creator or admin; 409 if past or already cancelled. */
+  cancel: (id: string) =>
+    request<unknown>(`/evenimente/${encodeURIComponent(id)}/anulare`, { method: 'POST' }).then(
+      () => undefined,
+    ),
 };
 
 export type OrganizerRequestStatus = 'in_asteptare' | 'aprobata' | 'respinsa';
