@@ -52,10 +52,10 @@ export const CATEGORY_LABELS: Record<EventCategory, string> = {
 };
 
 export const PERIOD_LABELS: Record<EventPeriod, string> = {
-  today: 'Azi',
-  week: 'Săptămâna asta',
-  month: 'Luna asta',
-  any: 'Oricând',
+  today: 'Today',
+  week: 'This week',
+  month: 'This month',
+  any: 'Anytime',
 };
 
 /** Trims text to a search-snippet friendly length without cutting a word in half. */

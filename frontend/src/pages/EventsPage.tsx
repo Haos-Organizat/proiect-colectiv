@@ -116,7 +116,7 @@ export function EventsPage() {
         </form>
 
         <Field className="sm:w-52">
-          <FieldLabel className="sr-only">Perioadă</FieldLabel>
+          <FieldLabel className="sr-only">Filter by date</FieldLabel>
           <Select
             value={period}
             onValueChange={(value) => {
@@ -166,9 +166,9 @@ export function EventsPage() {
       {events.status === 'success' &&
         (events.data.length === 0 ? (
           <div className="grid justify-items-start gap-4 rounded-[16px] border border-border bg-card p-6">
-            <p className="font-semibold">Niciun eveniment găsit</p>
+            <p className="font-semibold">No events found.</p>
             <p className="text-sm text-muted-foreground">
-              Încearcă o altă categorie, o altă perioadă sau șterge căutarea.
+              Try another category, another time range, or clear your search.
             </p>
             {hasActiveFilters && (
               <Button
@@ -179,7 +179,7 @@ export function EventsPage() {
                   update({});
                 }}
               >
-                Resetează filtrele
+                Clear filters
               </Button>
             )}
           </div>
