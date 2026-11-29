@@ -1,4 +1,4 @@
-import type { EventCategory, EventPeriod, EventSummary, User } from '@/types/api';
+import type { EventCategory, EventPeriod, EventSummary, Order, User } from '@/types/api';
 import { ApiError, request } from './client';
 
 /*
@@ -361,4 +361,57 @@ export const flaskAdminUsers = {
       method: 'PATCH',
       body: { status },
     }).then(toAdminUser),
+};
+
+interface FlaskBilet {
+  id: number;
+  cod: string;
+  status: string;
+  data_inscriere: string;
+  titular: string;
+  email: string;
+  eveniment: { id: number; titlu: string; data_ora: string; loc: string; poza: string | null };
+}
+
+function toOrder(b: FlaskBilet): Order {
+  const eventId = String(b.eveniment.id);
+  return {
+    id: String(b.id),
+    eventId,
+    quantity: 1,
+    total: { amount: 0, currency: 'RON' },
+    emailedTo: b.email,
+    tickets: [
+      {
+        id: String(b.id),
+        code: b.cod,
+        // No signed QR payload on the Flask side yet; the code is what check-in reads.
+        qrPayload: b.cod,
+        status: b.status === 'activa' ? 'valid' : 'cancelled',
+        holderName: b.titular,
+        purchasedAt: b.data_inscriere,
+        event: {
+          id: eventId,
+          slug: eventId,
+          title: b.eveniment.titlu,
+          startsAt: b.eveniment.data_ora,
+          venue: b.eveniment.loc,
+          city: '',
+          imageUrl: b.eveniment.poza ?? '/mock/events/hero.webp',
+        },
+      },
+    ],
+  };
+}
+
+export const flaskOrders = {
+  /**
+   * POST /api/evenimente/<id>/inscriere: one free ticket per user and event.
+   * 401 if logged out, 404 if the event is missing, 409 if cancelled, past, sold out
+   * or already registered.
+   */
+  create: ({ eventId }: { eventId: string; quantity: number }) =>
+    request<FlaskBilet>(`/evenimente/${encodeURIComponent(eventId)}/inscriere`, {
+      method: 'POST',
+    }).then(toOrder),
 };

@@ -133,6 +133,27 @@ def create_eveniment() -> tuple[Any, int]:
     return jsonify(result["eveniment"]), int(result["code"])
 
 
+@evenimente_bp.route("/api/evenimente/<event_id>/inscriere", methods=["POST"])
+def inscriere_eveniment(event_id: str) -> tuple[Any, int]:
+    """Înscrie utilizatorul autentificat la eveniment; răspunde cu biletul emis."""
+    if not getattr(current_user, "is_authenticated", False):
+        return jsonify({"error": "Autentificare necesară."}), 401
+
+    import backend.api.index as api_index
+
+    supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
+    service = EvenimentService(eveniment_repository=EvenimentRepository(supabase_obj))
+
+    result = service.inscrie(event_id, user_id=int(current_user.id))
+    if "error" in result:
+        return jsonify({"error": result["error"]}), int(result["code"])
+
+    bilet = result["bilet"]
+    bilet["titular"] = f"{current_user.first_name} {current_user.last_name}".strip()
+    bilet["email"] = current_user.email
+    return jsonify(bilet), int(result["code"])
+
+
 @evenimente_bp.route("/api/evenimente/<event_id>/anulare", methods=["POST"])
 @rol_necesar("organizator")
 def anuleaza_eveniment(event_id: str) -> tuple[Any, int]:

@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 from backend.domain.eveniment import Eveniment
@@ -92,6 +93,47 @@ class EvenimentRepository:
 
     def add_inscriere(self, inscriere: dict[str, Any]) -> None:
         self._local_inscrieri.append(inscriere)
+
+    def inscrie(self, event_id: int, user_id: int, cod: str) -> dict[str, Any]:
+        """Creează biletul unui participant, atomic.
+
+        Întoarce {"rezultat": ...} cu unul dintre: inscris (și "bilet"), negasit, anulat,
+        trecut, deja_inscris, locuri_epuizate, cod_duplicat. Cu Supabase, verificările și
+        inserarea rulează în funcția SQL `inscrie_la_eveniment`, cu rândul evenimentului
+        blocat, ca două cereri simultane să nu depășească numărul de locuri.
+        """
+        if self.supabase is not None:
+            response = self.supabase.rpc(
+                "inscrie_la_eveniment",
+                {"p_user_id": int(user_id), "p_event_id": int(event_id), "p_cod": cod},
+            ).execute()
+            data = getattr(response, "data", None)
+            return data if isinstance(data, dict) else {"rezultat": "eroare"}
+
+        # Varianta în memorie (teste, dezvoltare fără bază de date); verificările de
+        # eveniment negăsit, anulat sau trecut le face serviciul înainte de apel.
+        ev = self.get_by_id(event_id)
+        if ev is None:
+            return {"rezultat": "negasit"}
+        bilete = self.get_inscrieri_by_eveniment(event_id)
+        if any(int(b.get("user_id", -1)) == int(user_id) for b in bilete):
+            return {"rezultat": "deja_inscris"}
+        if any(b.get("code") == cod for b in self._local_inscrieri):
+            return {"rezultat": "cod_duplicat"}
+        active = sum(1 for b in bilete if b.get("status") == "activa")
+        if active >= ev.numar_locuri:
+            return {"rezultat": "locuri_epuizate"}
+
+        bilet = {
+            "id": len(self._local_inscrieri) + 1,
+            "user_id": int(user_id),
+            "event_id": int(event_id),
+            "code": cod,
+            "status": "activa",
+            "purchased_at": datetime.now(UTC).isoformat(),
+        }
+        self._local_inscrieri.append(bilet)
+        return {"rezultat": "inscris", "bilet": bilet}
 
     def get_inscrieri_by_eveniment(self, event_id: int) -> list[dict[str, Any]]:
         if self.supabase is not None:

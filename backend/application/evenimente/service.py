@@ -1,8 +1,10 @@
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.application.evenimente.validator import EvenimentValidator
+from backend.domain.bilet import genereaza_cod_bilet
 from backend.domain.eveniment import Eveniment
 
 PERIOD_ALIASES: dict[str, str] = {
@@ -84,6 +86,18 @@ def _sort_key_data_ora(item: dict[str, Any], ref_tz: tzinfo | None) -> tuple[int
     elif dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
     return (0, dt.timestamp(), raw)
+
+
+INCERCARI_COD = 5
+
+# Rezultatul funcției `inscrie_la_eveniment` -> (mesaj, cod HTTP).
+INSCRIERE_ERORI: dict[str, tuple[str, int]] = {
+    "negasit": ("Evenimentul nu a fost găsit.", 404),
+    "anulat": ("Evenimentul a fost anulat. Înscrierile nu mai sunt posibile.", 409),
+    "trecut": ("Evenimentul a avut deja loc. Înscrierile s-au închis.", 409),
+    "deja_inscris": ("Ești deja înscris la acest eveniment.", 409),
+    "locuri_epuizate": ("Locuri epuizate.", 409),
+}
 
 
 class EvenimentService:
@@ -325,6 +339,60 @@ class EvenimentService:
             return False
         now = datetime.now(UTC) if dt.tzinfo is not None else datetime.now()
         return dt <= now
+
+    def inscrie(
+        self,
+        event_id: Any,
+        user_id: int,
+        genereaza_cod: Callable[[], str] = genereaza_cod_bilet,
+    ) -> dict[str, Any]:
+        """Înscrie utilizatorul la eveniment și îi emite biletul, cu un cod unic aleator."""
+        if isinstance(event_id, bool):
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+        try:
+            parsed_id = int(event_id)
+        except (ValueError, TypeError):
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+
+        ev = self.eveniment_repository.get_by_id(parsed_id) if parsed_id > 0 else None
+        if ev is None:
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+        if ev.status == "anulat":
+            return {"error": INSCRIERE_ERORI["anulat"][0], "code": 409}
+        if self._este_trecut(ev.data_ora):
+            return {"error": INSCRIERE_ERORI["trecut"][0], "code": 409}
+
+        rezultat: dict[str, Any] = {"rezultat": "cod_duplicat"}
+        # Un cod duplicat e practic imposibil (60 de biți), dar baza de date are ultimul
+        # cuvânt: dacă se întâmplă, încercăm din nou cu alt cod.
+        for _ in range(INCERCARI_COD):
+            rezultat = self.eveniment_repository.inscrie(parsed_id, user_id, genereaza_cod())
+            if rezultat.get("rezultat") != "cod_duplicat":
+                break
+
+        if rezultat.get("rezultat") == "inscris":
+            bilet = rezultat["bilet"]
+            return {
+                "bilet": {
+                    "id": bilet.get("id"),
+                    "cod": bilet.get("code"),
+                    "status": bilet.get("status"),
+                    "data_inscriere": str(bilet.get("purchased_at", "")),
+                    "eveniment": {
+                        "id": ev.id,
+                        "titlu": ev.titlu,
+                        "data_ora": ev.data_ora,
+                        "loc": ev.loc,
+                        "poza": ev.poza,
+                    },
+                },
+                "code": 201,
+            }
+
+        mesaj, cod_http = INSCRIERE_ERORI.get(
+            str(rezultat.get("rezultat")), ("Înscrierea nu a putut fi făcută.", 500)
+        )
+        return {"error": mesaj, "code": cod_http}
 
     def anuleaza_eveniment(
         self, event_id: Any, user_id: int | None, user_role: str | None
