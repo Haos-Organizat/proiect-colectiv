@@ -1,7 +1,6 @@
 import { ClipboardText, UsersThree } from '@phosphor-icons/react';
 import { Link } from 'react-router';
 import { Seo } from '@/components/Seo';
-import { Badge } from '@/components/ui/badge';
 import { formatRequestCount, usePendingRequestCount } from '@/hooks/usePendingRequestCount';
 
 export function AdminPage() {
@@ -28,17 +27,16 @@ export function AdminPage() {
         </Link>
 
         {}
-        <div
-          aria-disabled="true"
-          className="grid cursor-not-allowed content-start gap-3 rounded-[16px] border border-dashed border-border p-6 text-muted-foreground"
+        <Link
+          to="/admin/utilizatori"
+          className="group grid content-start gap-3 rounded-[16px] border border-border bg-card p-6 text-card-foreground transition-colors duration-150 hover:border-foreground"
         >
-          <UsersThree weight="bold" aria-hidden className="size-8" />
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="type-h4">Utilizatori</h2>
-            <Badge variant="muted">În curând</Badge>
-          </div>
-          <p className="text-sm">Lista utilizatorilor va fi disponibilă în curând.</p>
-        </div>
+          <UsersThree weight="bold" aria-hidden className="size-8 text-primary-text" />
+          <h2 className="type-h4 group-hover:underline">Utilizatori</h2>
+          <p className="text-sm text-muted-foreground">
+            Vezi toți utilizatorii și dezactivează conturile care încalcă regulile.
+          </p>
+        </Link>
       </div>
     </div>
   );

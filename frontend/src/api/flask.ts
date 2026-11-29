@@ -302,3 +302,54 @@ export const flaskAdminRequests = {
       .then(toOrganizerRequest)
       .catch(mapFieldErrors({ motiv: 'reason' })),
 };
+
+export type AdminUserRole = 'participant' | 'organizator' | 'admin';
+export type AdminUserStatus = 'activ' | 'inactiv';
+
+interface FlaskAdminUser {
+  id: number;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: AdminUserRole;
+  status: AdminUserStatus;
+  created_at: string | null;
+}
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminUserRole;
+  status: AdminUserStatus;
+  createdAt: string | null;
+}
+
+function toAdminUser(u: FlaskAdminUser): AdminUser {
+  return {
+    id: String(u.id),
+    name: `${u.first_name} ${u.last_name}`.trim(),
+    email: u.email,
+    role: u.role,
+    status: u.status,
+    createdAt: u.created_at,
+  };
+}
+
+export const flaskAdminUsers = {
+  list: (search: string, role: AdminUserRole | '') => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('cauta', search.trim());
+    if (role) params.set('rol', role);
+    const query = params.toString();
+    return request<FlaskAdminUser[]>(`/admin/utilizatori${query ? `?${query}` : ''}`).then((rows) =>
+      rows.map(toAdminUser),
+    );
+  },
+
+  setStatus: (id: string, status: AdminUserStatus) =>
+    request<FlaskAdminUser>(`/admin/utilizatori/${id}/status`, {
+      method: 'PATCH',
+      body: { status },
+    }).then(toAdminUser),
+};
