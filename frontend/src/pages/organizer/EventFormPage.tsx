@@ -95,7 +95,32 @@ export function EditEventPage() {
       </div>
     );
   }
-  return <EventForm event={event.data} />;
+
+  const e = event.data;
+  const isPast = new Date(e.startsAt) < new Date();
+  const isCancelled = e.status === 'cancelled';
+
+  if (isPast || isCancelled) {
+    return (
+      <div className="mx-auto grid max-w-[880px] justify-items-start gap-4 px-4 py-16 md:px-8">
+        <p className="type-label text-primary-text">
+          <Link to="/organizer" className="hover:underline">
+            Organizer
+          </Link>{' '}
+          / {e.title}
+        </p>
+        <h1 className="type-h2">{isCancelled ? 'Event cancelled' : 'Event has passed'}</h1>
+        <p className="max-w-[50ch] text-muted-foreground">
+          {isCancelled ? 'Cancelled events cannot be edited.' : 'Past events cannot be edited.'}
+        </p>
+        <Button asChild>
+          <Link to="/organizer">Back to dashboard</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  return <EventForm event={e} />;
 }
 
 function EventForm({ event }: { event?: OrganizerEvent }) {
@@ -403,14 +428,17 @@ function EventForm({ event }: { event?: OrganizerEvent }) {
                 <FieldError />
               </Field>
             )}
-            <Field error={errors.capacity?.message}>
+            <Field error={errors.capacity?.message} hint={!!event && event.ticketsSold > 0}>
               <FieldLabel>Capacity</FieldLabel>
               <Input
                 type="number"
                 inputMode="numeric"
-                min={1}
+                min={event ? event.ticketsSold : 1}
                 {...register('capacity', { valueAsNumber: true })}
               />
+              {event && event.ticketsSold > 0 && (
+                <FieldHint>{event.ticketsSold} tickets already sold — cannot go below.</FieldHint>
+              )}
               <FieldError />
             </Field>
             <Field error={errors.maxPerOrder?.message} hint>

@@ -697,3 +697,166 @@ def test_api_events_filtre_categorie_perioada_si_cautare(monkeypatch: Any) -> No
     res_empty = client.get("/api/events?category=volunteering&period=today")
     assert res_empty.status_code == 200
     assert res_empty.get_json() == []
+
+
+def test_update_eveniment_validations_and_permissions() -> None:
+    from backend.infrastructure.evenimente_repository import EvenimentRepository
+
+    repo = EvenimentRepository(supabase_client=None)
+    future_dt = (datetime.now() + timedelta(days=5)).isoformat()
+    ev = Eveniment(
+        id=1,
+        titlu="Eveniment Initial",
+        descriere="Descriere initiala suficient de lunga pentru test.",
+        categorie="IT",
+        data_ora=future_dt,
+        loc="Cluj-Napoca",
+        numar_locuri=50,
+        organizatie_id=1,
+        creator_id=10,
+        status="activ",
+    )
+    repo._local_storage.append(ev)
+
+    service = EvenimentService(repo)
+
+    # 1. Doar creatorul sau adminul poate edita (creator_id=10, încercăm cu user_id=99)
+    res_forbidden = service.update_eveniment(
+        event_id=1,
+        data={"titlu": "Titlu Nou"},
+        user_id=99,
+        user_role="organizator",
+    )
+    assert res_forbidden["code"] == 403
+
+    # 2. Adminul poate edita chiar dacă nu e creatorul
+    res_admin = service.update_eveniment(
+        event_id=1,
+        data={"titlu": "Titlu Modificat de Admin"},
+        user_id=99,
+        user_role="admin",
+    )
+    assert res_admin["code"] == 200
+    assert res_admin["eveniment"]["titlu"] == "Titlu Modificat de Admin"
+
+    # 3. Numărul de locuri nu poate fi mai mic decât numărul de înscriși activi
+    res_cap = service.update_eveniment(
+        event_id=1,
+        data={"numar_locuri": 20},
+        user_id=10,
+        user_role="organizator",
+        active_tickets=25,
+    )
+    assert res_cap["code"] == 400
+    assert "numar_locuri" in res_cap["errors"]
+
+    # 4. Modificare reusita de catre creator
+    res_ok = service.update_eveniment(
+        event_id=1,
+        data={"numar_locuri": 100, "titlu": "Titlu Actualizat"},
+        user_id=10,
+        user_role="organizator",
+        active_tickets=25,
+    )
+    assert res_ok["code"] == 200
+    assert res_ok["eveniment"]["numar_locuri"] == 100
+    assert res_ok["eveniment"]["titlu"] == "Titlu Actualizat"
+
+
+def test_update_eveniment_past_or_cancelled_cannot_be_edited() -> None:
+    from backend.infrastructure.evenimente_repository import EvenimentRepository
+
+    repo = EvenimentRepository(supabase_client=None)
+    past_dt = (datetime.now() - timedelta(days=2)).isoformat()
+    ev_past = Eveniment(
+        id=1,
+        titlu="Eveniment Trecut",
+        descriere="Descriere eveniment trecut.",
+        categorie="IT",
+        data_ora=past_dt,
+        loc="Cluj-Napoca",
+        numar_locuri=50,
+        organizatie_id=1,
+        creator_id=10,
+        status="activ",
+    )
+    future_dt = (datetime.now() + timedelta(days=5)).isoformat()
+    ev_cancelled = Eveniment(
+        id=2,
+        titlu="Eveniment Anulat",
+        descriere="Descriere eveniment anulat.",
+        categorie="IT",
+        data_ora=future_dt,
+        loc="Cluj-Napoca",
+        numar_locuri=50,
+        organizatie_id=1,
+        creator_id=10,
+        status="anulat",
+    )
+    repo._local_storage.extend([ev_past, ev_cancelled])
+
+    service = EvenimentService(repo)
+
+    # Evenimentele trecute nu se mai pot edita
+    res_past = service.update_eveniment(
+        event_id=1,
+        data={"titlu": "Incercare Modificare Trecut"},
+        user_id=10,
+        user_role="organizator",
+    )
+    assert res_past["code"] == 400
+    assert "trecute" in res_past["error"]
+
+    # Evenimentele anulate nu se mai pot edita
+    res_canc = service.update_eveniment(
+        event_id=2,
+        data={"titlu": "Incercare Modificare Anulat"},
+        user_id=10,
+        user_role="organizator",
+    )
+    assert res_canc["code"] == 400
+    assert "anulate" in res_canc["error"]
+
+
+def test_eveniment_pret_platit_si_gratis() -> None:
+    from backend.infrastructure.evenimente_repository import EvenimentRepository
+
+    repo = EvenimentRepository(supabase_client=None)
+    service = EvenimentService(repo, creator_id=10, organizatie_id=10)
+
+    # 1. Creare eveniment plătit (45.50 RON)
+    payload_paid = _valid_payload()
+    payload_paid["pret"] = 45.5
+    res_paid = service.create_eveniment(payload_paid)
+    assert res_paid["code"] == 201
+    assert res_paid["eveniment"]["pret"] == 45.5
+    assert res_paid["eveniment"]["price"] == {"amount": 4550, "currency": "RON"}
+
+    # 2. Editare din plătit în gratis (amount: 0)
+    res_to_free = service.update_eveniment(
+        event_id=1,
+        data={"price": {"amount": 0, "currency": "RON"}},
+        user_id=10,
+        user_role="organizator",
+    )
+    assert res_to_free["code"] == 200
+    assert res_to_free["eveniment"]["pret"] == 0.0
+    assert res_to_free["eveniment"]["price"] == {"amount": 0, "currency": "RON"}
+
+    # 3. Editare din gratis în plătit (30 RON = 3000 bani)
+    res_to_paid = service.update_eveniment(
+        event_id=1,
+        data={"price": {"amount": 3000, "currency": "RON"}},
+        user_id=10,
+        user_role="organizator",
+    )
+    assert res_to_paid["code"] == 200
+    assert res_to_paid["eveniment"]["pret"] == 30.0
+    assert res_to_paid["eveniment"]["price"] == {"amount": 3000, "currency": "RON"}
+
+    # 4. Preț negativ -> 400
+    payload_neg = _valid_payload()
+    payload_neg["pret"] = -10
+    res_neg = service.create_eveniment(payload_neg)
+    assert res_neg["code"] == 400
+    assert "pret" in res_neg["errors"]

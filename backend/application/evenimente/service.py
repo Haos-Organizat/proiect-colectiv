@@ -272,8 +272,24 @@ class EvenimentService:
             "total_pages": total_pages,
         }
 
+    @staticmethod
+    def _parse_pret(data: dict[str, Any]) -> Any:
+        if "pret" in data and data.get("pret") is not None:
+            return data.get("pret")
+        if "price" in data and data.get("price") is not None:
+            raw_price = data.get("price")
+            if isinstance(raw_price, dict):
+                amount = raw_price.get("amount")
+                if isinstance(amount, int | float) and not isinstance(amount, bool):
+                    return round(float(amount) / 100, 2)
+                return amount
+            return raw_price
+        return None
+
     def create_eveniment(self, data: dict[str, Any]) -> dict[str, Any]:
-        errors = EvenimentValidator.validate(data)
+        parsed_pret = self._parse_pret(data)
+        to_validate = {**data, "pret": parsed_pret} if parsed_pret is not None else data
+        errors = EvenimentValidator.validate(to_validate)
         if errors:
             return {"errors": errors, "code": 400}
 
@@ -295,6 +311,7 @@ class EvenimentService:
             creator_id=self.creator_id,
             status="activ",
             poza=data.get("poza"),
+            pret=round(float(parsed_pret), 2) if parsed_pret is not None else None,
         )
 
         saved_ev = self.eveniment_repository.save(ev)
@@ -345,3 +362,126 @@ class EvenimentService:
         if actualizat is None:
             return {"error": "Evenimentul nu a putut fi anulat.", "code": 500}
         return {"eveniment": actualizat.to_dict(), "code": 200}
+
+    def update_eveniment(
+        self,
+        event_id: int,
+        data: dict[str, Any],
+        user_id: int,
+        user_role: str,
+        active_tickets: int = 0,
+    ) -> dict[str, Any]:
+        ev = self.eveniment_repository.get_by_id(event_id)
+        if ev is None:
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+
+        # Doar creatorul evenimentului și adminul pot edita
+        if user_role != "admin" and ev.creator_id != user_id:
+            return {"error": "Acces interzis. Doar creatorul sau adminul poate edita.", "code": 403}
+
+        # Evenimentele anulate nu se mai pot edita
+        if ev.status in ("anulat", "cancelled"):
+            return {"error": "Evenimentele anulate nu se mai pot edita.", "code": 400}
+
+        is_cancel_only = list(data.keys()) == ["status"] and data.get("status") in (
+            "anulat",
+            "cancelled",
+        )
+
+        # Evenimentele trecute nu se mai pot edita
+        if not is_cancel_only and ev.data_ora and self._este_trecut(str(ev.data_ora)):
+            return {"error": "Evenimentele trecute nu se mai pot edita.", "code": 400}
+
+        if is_cancel_only:
+            ev.status = "anulat"
+            self.eveniment_repository.update(ev)
+            return {"eveniment": ev.to_dict(), "code": 200}
+
+        venue = data.get("venue")
+        city = data.get("city")
+        loc_val = data.get("loc")
+        if not loc_val and venue and city:
+            loc_val = f"{venue}, {city}"
+        elif not loc_val and venue:
+            loc_val = venue
+
+        raw_locuri = (
+            data.get("numar_locuri")
+            if data.get("numar_locuri") is not None
+            else (
+                data.get("locuri")
+                if data.get("locuri") is not None
+                else data.get("capacity", ev.numar_locuri)
+            )
+        )
+
+        cat_aliases = {
+            "sport": "sport",
+            "tech": "IT",
+            "culture": "cultură",
+            "party": "petreceri",
+            "volunteering": "voluntariat",
+            "education": "educație",
+            "other": "altele",
+        }
+        raw_cat = data.get("categorie") or data.get("category") or ev.categorie
+        mapped_cat = cat_aliases.get(str(raw_cat).strip().lower(), str(raw_cat))
+
+        normalized = {
+            "titlu": data.get("titlu") or data.get("title") or ev.titlu,
+            "descriere": data.get("descriere") or data.get("description") or ev.descriere,
+            "categorie": mapped_cat,
+            "data_ora": data.get("data_ora") or data.get("startsAt") or ev.data_ora,
+            "loc": loc_val or ev.loc,
+            "numar_locuri": raw_locuri,
+        }
+        if "poza" in data or "imageUrl" in data:
+            normalized["poza"] = data.get("poza") or data.get("imageUrl")
+        elif ev.poza:
+            normalized["poza"] = ev.poza
+
+        parsed_pret = self._parse_pret(data)
+        if parsed_pret is not None:
+            normalized["pret"] = parsed_pret
+
+        # Aceleași validări ca la creare
+        errors = EvenimentValidator.validate(normalized)
+
+        # Numărul de locuri nu poate fi mai mic decât numărul de înscriși activi
+        if isinstance(raw_locuri, int) and raw_locuri < active_tickets:
+            msg = "Numărul de locuri nu poate fi mai mic decât numărul de înscriși activi."
+            errors["numar_locuri"] = msg
+            errors["locuri"] = msg
+            errors["capacity"] = msg
+
+        if errors:
+            if "data_ora" in errors:
+                errors["date"] = errors["data_ora"]
+            if "loc" in errors:
+                errors["venue"] = errors["loc"]
+            if "numar_locuri" in errors:
+                errors["capacity"] = errors["numar_locuri"]
+            if "pret" in errors:
+                errors["price"] = errors["pret"]
+            return {"errors": errors, "code": 400}
+
+        ev.titlu = str(normalized["titlu"]).strip()
+        ev.descriere = str(normalized["descriere"]).strip()
+        ev.categorie = str(normalized["categorie"]).strip()
+        ev.data_ora = str(normalized["data_ora"]).strip()
+        ev.loc = str(normalized["loc"]).strip()
+        ev.numar_locuri = int(raw_locuri)
+        if "poza" in normalized:
+            ev.poza = normalized["poza"]
+        if parsed_pret is not None:
+            ev.pret = round(float(parsed_pret), 2)
+        if "status" in data:
+            status_val = data["status"]
+            ev.status = (
+                "anulat"
+                if status_val in ("anulat", "cancelled")
+                else ("activ" if status_val == "published" else status_val)
+            )
+
+        updated_ev = self.eveniment_repository.update(ev)
+        return {"eveniment": updated_ev.to_dict(), "code": 200}
