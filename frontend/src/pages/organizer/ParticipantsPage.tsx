@@ -9,8 +9,10 @@ import { Button } from '@/components/ui/button';
 import { useFetch } from '@/hooks/useFetch';
 
 const TICKET_STATUS: Record<string, { label: string; variant: 'success' | 'muted' | 'outline' }> = {
+  activa: { label: 'Activă', variant: 'success' },
   valid: { label: 'Valid', variant: 'success' },
   used: { label: 'Folosit', variant: 'muted' },
+  anulata: { label: 'Anulată', variant: 'muted' },
   cancelled: { label: 'Anulat', variant: 'muted' },
 };
 
@@ -80,7 +82,7 @@ export function ParticipantsPage() {
                   className="grid gap-3 rounded-[16px] border border-border bg-card p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-center"
                 >
                   <div>
-                    <p className="font-semibold">{p.holderName || '—'}</p>
+                    <p className="font-semibold">{p.holderName || '-'}</p>
                     <p className="text-sm text-muted-foreground">{p.email}</p>
                   </div>
                   <p className="font-mono text-sm text-muted-foreground">{p.code}</p>

@@ -1,7 +1,7 @@
 """
 Blueprint: /api/organizer/*
 
-Handles organizer-specific event listing, deletion of cancelled events, and participants.
+Handles organizer-specific event listing and participants.
 All routes require the caller to be authenticated and to hold the 'organizator' (or 'admin') role.
 """
 
@@ -202,8 +202,7 @@ def list_organizer_events() -> tuple[Any, int]:
                     repo.supabase.table("tickets")
                     .select("event_id")
                     .in_("event_id", event_ids)
-                    .neq("status", "cancelled")
-                    .neq("status", "anulat")
+                    .eq("status", "activa")
                     .execute()
                 )
                 for t in getattr(t_resp, "data", None) or []:
@@ -225,37 +224,15 @@ def list_organizer_events() -> tuple[Any, int]:
         for e in all_events:
             row = repo.to_row(e)
             row["id"] = e.id
+            inscrieri = repo.get_inscrieri_by_eveniment(e.id) if e.id is not None else []
+            row["tickets_sold"] = sum(
+                1
+                for i in inscrieri
+                if isinstance(i, dict) and str(i.get("status", "")).strip().lower() == "activa"
+            )
             events.append(_to_organizer_event(row))
 
     return jsonify(events), 200
-
-
-@organizer_bp.route("/api/organizer/events/<int:event_id>", methods=["DELETE"])
-@organizer_required
-def delete_organizer_event(event_id: int) -> tuple[Any, int]:
-    """
-    DELETE /api/organizer/events/<id>
-    Permanently removes a cancelled event from the organizer's list.
-    Only accessible to the event creator or an admin, and only after cancellation.
-    """
-    from backend.application.evenimente.service import EvenimentService
-
-    repo = _repo()
-    service = EvenimentService(repo)
-    result = service.delete_eveniment(
-        event_id=event_id,
-        user_id=getattr(current_user, "id", None),
-        user_role=getattr(current_user, "role", None),
-    )
-
-    if "error" in result:
-        err_msg = result["error"]
-        return (
-            jsonify({"error": {"code": "delete_error", "message": err_msg}, "message": err_msg}),
-            int(result["code"]),
-        )
-
-    return "", 204
 
 
 @organizer_bp.route("/api/organizer/events/<int:event_id>/participants", methods=["GET"])

@@ -699,26 +699,27 @@ def test_api_events_filtre_categorie_perioada_si_cautare(monkeypatch: Any) -> No
     assert res_empty.get_json() == []
 
 
-def test_delete_eveniment_doar_anulat_si_doar_creator_sau_admin() -> None:
-    repo = _repo(
-        _eveniment(_viitor(), status="activ", creator_id=3),
-        _eveniment(_viitor(), status="anulat", creator_id=3),
+def test_api_organizer_events_counts_only_activa_tickets_and_no_delete_route(
+    monkeypatch: Any,
+) -> None:
+    repo = _repo(_eveniment(_viitor(), creator_id=3), _eveniment(_viitor(), creator_id=4))
+    repo.add_inscriere({"id": 1, "event_id": 1, "user_id": 2, "status": "activa"})
+    repo.add_inscriere({"id": 2, "event_id": 1, "user_id": 5, "status": "anulata"})
+    repo.add_inscriere({"id": 3, "event_id": 1, "user_id": 6, "status": "renuntat"})
+    client = _client_cu_utilizatori(monkeypatch, repo)
+    monkeypatch.setattr(
+        "backend.server.routes.organizer.EvenimentRepository", lambda _db=None: repo
     )
-    service = EvenimentService(repo)
 
-    # 1. Eveniment activ nu poate fi șters -> 409
-    res_active = service.delete_eveniment(1, user_id=3, user_role="organizator")
-    assert res_active["code"] == 409
+    _login(client, "org@ubbcluj.ro")
 
-    # 2. Alt organizator nu poate șterge -> 403
-    res_other = service.delete_eveniment(2, user_id=4, user_role="organizator")
-    assert res_other["code"] == 403
+    res = client.get("/api/organizer/events")
+    assert res.status_code == 200
+    events = res.get_json()
+    assert len(events) == 1
+    assert events[0]["id"] == "1"
+    assert events[0]["ticketsSold"] == 1
+    assert events[0]["ticketsLeft"] == 49
 
-    # 3. Creatorul poate șterge evenimentul anulat -> 204
-    res_ok = service.delete_eveniment(2, user_id=3, user_role="organizator")
-    assert res_ok["code"] == 204
-    assert repo.get_by_id(2) is None
-
-    # 4. Inexistent -> 404
-    res_missing = service.delete_eveniment(2, user_id=3, user_role="organizator")
-    assert res_missing["code"] == 404
+    # Ruta DELETE nu există pentru evenimente
+    assert client.delete("/api/organizer/events/1").status_code == 404

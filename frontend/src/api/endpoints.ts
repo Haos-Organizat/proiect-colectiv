@@ -102,8 +102,6 @@ export const organizerApi = {
           body: { status: 'cancelled' },
         }).then(() => undefined)
       : flaskEvents.cancel(id),
-  deleteEvent: (id: string): Promise<void> =>
-    request<void>(`/organizer/events/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   uploadImage: (file: File) => {
     const form = new FormData();

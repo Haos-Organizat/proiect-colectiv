@@ -132,26 +132,3 @@ class EvenimentRepository:
             eveniment.id = len(self._local_storage) + 1
         self._local_storage.append(eveniment)
         return eveniment
-
-    def get_by_organizer_id(self, organizer_id: int) -> list[Eveniment]:
-        if self.supabase is not None:
-            response = (
-                self.supabase.table(self.TABLE)
-                .select("*")
-                .eq("organizer_id", int(organizer_id))
-                .order("start_time", desc=False)
-                .execute()
-            )
-            rows = getattr(response, "data", None) or []
-            return [self.from_row(r) for r in rows]
-        return [ev for ev in self._local_storage if ev.creator_id == organizer_id]
-
-    def delete(self, event_id: int) -> bool:
-        if self.supabase is not None:
-            self.supabase.table("tickets").delete().eq("event_id", int(event_id)).execute()
-            response = self.supabase.table(self.TABLE).delete().eq("id", int(event_id)).execute()
-            return bool(getattr(response, "data", None))
-
-        before = len(self._local_storage)
-        self._local_storage = [ev for ev in self._local_storage if ev.id != int(event_id)]
-        return len(self._local_storage) < before

@@ -4,13 +4,13 @@ import {
   PencilSimple,
   Plus,
   Prohibit,
-  Trash,
   Users,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { ApiError } from '@/api/client';
 import { organizerApi } from '@/api/endpoints';
-import { ErrorState } from '@/components/PageState';
+import { ErrorState, FormAlert } from '@/components/PageState';
 import { OrganizerRowSkeleton, SkeletonGroup } from '@/components/Skeletons';
 import { Seo } from '@/components/Seo';
 import { Badge } from '@/components/ui/badge';
@@ -147,40 +147,30 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () => void }) {
   const navigate = useNavigate();
-  const pct = Math.round((e.ticketsSold / e.capacity) * 100);
+  const pct = e.capacity > 0 ? Math.round((e.ticketsSold / e.capacity) * 100) : 0;
   const status = STATUS[e.status];
   const isPast = new Date(e.startsAt) < new Date();
   const isCancelled = e.status === 'cancelled';
   const canEdit = !isPast && !isCancelled;
+  const canCancel = !isPast && !isCancelled;
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const handleCancel = async () => {
-    if (!window.confirm('Anulezi acest eveniment? Participanții vor fi notificați prin email.'))
-      return;
     setCancelling(true);
+    setCancelError(null);
     try {
       await organizerApi.cancelEvent(e.id);
+      setConfirmingCancel(false);
       refetch();
-    } catch {
-      // keep button enabled; user can retry
+    } catch (err) {
+      setCancelError(err instanceof ApiError ? err.message : 'Nu s-a putut anula evenimentul.');
     } finally {
       setCancelling(false);
     }
   };
 
-  const handleDelete = async () => {
-    if (!window.confirm('Ștergi definitiv acest eveniment anulat din lista ta?')) return;
-    setDeleting(true);
-    try {
-      await organizerApi.deleteEvent(e.id);
-      refetch();
-    } catch {
-      // keep button enabled; user can retry
-    } finally {
-      setDeleting(false);
-    }
-  };
   return (
     <article className="grid gap-4 rounded-[16px] border border-border bg-card p-4 sm:grid-cols-[120px_1fr_auto] sm:items-center">
       <img
@@ -217,7 +207,7 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
           </div>
         </div>
       </div>
-      <div className="flex gap-2 sm:flex-col">
+      <div className="flex flex-wrap gap-2 sm:flex-col">
         {/* Vezi */}
         {e.status === 'published' && (
           <Button variant="ghost" size="sm" asChild className="flex-1">
@@ -243,29 +233,53 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
         >
           <Users /> Participants
         </Button>
-        {/* Anulează / Șterge */}
-        {!isCancelled ? (
+        {/* Anulează */}
+        {canCancel && !confirmingCancel && (
           <Button
             variant="ghost"
             size="sm"
             className="flex-1 text-destructive hover:text-destructive"
-            onClick={handleCancel}
-            disabled={cancelling}
+            onClick={() => {
+              setConfirmingCancel(true);
+              setCancelError(null);
+            }}
           >
-            <Prohibit /> {cancelling ? 'Cancelling…' : 'Cancel'}
-          </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="flex-1 text-destructive hover:text-destructive"
-            onClick={handleDelete}
-            disabled={deleting}
-          >
-            <Trash /> {deleting ? 'Deleting…' : 'Delete'}
+            <Prohibit /> Cancel
           </Button>
         )}
       </div>
+      {confirmingCancel && (
+        <div
+          role="alertdialog"
+          aria-labelledby={`cancel-event-title-${e.id}`}
+          className="grid gap-3 border-t border-border pt-4 sm:col-span-3"
+        >
+          <p id={`cancel-event-title-${e.id}`} className="type-h4">
+            Cancel this event?
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Attendees will see that "{e.title}" is cancelled. This cannot be undone.
+          </p>
+          {cancelError && <FormAlert>{cancelError}</FormAlert>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={handleCancel} disabled={cancelling}>
+              {cancelling ? 'Cancelling' : 'Yes, cancel event'}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={cancelling}
+              onClick={() => {
+                setConfirmingCancel(false);
+                setCancelError(null);
+              }}
+            >
+              Keep event
+            </Button>
+          </div>
+        </div>
+      )}
     </article>
   );
 }
