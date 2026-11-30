@@ -860,3 +860,31 @@ def test_eveniment_pret_platit_si_gratis() -> None:
     res_neg = service.create_eveniment(payload_neg)
     assert res_neg["code"] == 400
     assert "pret" in res_neg["errors"]
+
+
+def test_api_organizer_edit_counts_only_activa_tickets(monkeypatch: Any) -> None:
+    repo = _repo(_eveniment(_viitor(), creator_id=3))
+    repo.add_inscriere({"id": 1, "event_id": 1, "user_id": 2, "status": "activa"})
+    repo.add_inscriere({"id": 2, "event_id": 1, "user_id": 4, "status": "activa"})
+    repo.add_inscriere({"id": 3, "event_id": 1, "user_id": 5, "status": "anulata"})
+    repo.add_inscriere({"id": 4, "event_id": 1, "user_id": 6, "status": "renuntat"})
+
+    client = _client_cu_utilizatori(monkeypatch, repo)
+    monkeypatch.setattr(
+        "backend.server.routes.organizer_edit.EvenimentRepository", lambda _db=None: repo
+    )
+    _login(client, "org@ubbcluj.ro")
+
+    # GET returnează doar cele 2 bilete cu status "activa"
+    res_get = client.get("/api/organizer/events/1")
+    assert res_get.status_code == 200
+    assert res_get.get_json()["ticketsSold"] == 2
+
+    # Capacitate 1 < 2 bilete active -> 400
+    res_too_low = client.patch("/api/organizer/events/1", json={"capacity": 1})
+    assert res_too_low.status_code == 400
+
+    # Capacitate 2 == 2 bilete active (cele 2 ne-active nu blochează) -> 200
+    res_ok = client.patch("/api/organizer/events/1", json={"capacity": 2})
+    assert res_ok.status_code == 200
+    assert res_ok.get_json()["capacity"] == 2

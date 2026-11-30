@@ -433,11 +433,11 @@ function EventForm({ event }: { event?: OrganizerEvent }) {
               <Input
                 type="number"
                 inputMode="numeric"
-                min={event ? event.ticketsSold : 1}
+                min={event ? Math.max(1, event.ticketsSold) : 1}
                 {...register('capacity', { valueAsNumber: true })}
               />
               {event && event.ticketsSold > 0 && (
-                <FieldHint>{event.ticketsSold} tickets already sold — cannot go below.</FieldHint>
+                <FieldHint>{event.ticketsSold} tickets already sold, cannot go below.</FieldHint>
               )}
               <FieldError />
             </Field>

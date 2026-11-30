@@ -15,7 +15,7 @@ from backend.infrastructure.evenimente_repository import EvenimentRepository
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
-organizer_bp = Blueprint("organizer", __name__)
+organizer_edit_bp = Blueprint("organizer_edit", __name__)
 
 # ---------------------------------------------------------------------------
 # Auth helpers
@@ -62,6 +62,32 @@ def _repo() -> EvenimentRepository:
 
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
     return EvenimentRepository(supabase_obj)
+
+
+def _count_active_tickets(repo: EvenimentRepository, event_id: int) -> int:
+    if repo.supabase is not None:
+        try:
+            t_resp = (
+                repo.supabase.table("tickets")
+                .select("id", count="exact")
+                .eq("event_id", event_id)
+                .eq("status", "activa")
+                .execute()
+            )
+            return (
+                t_resp.count
+                if t_resp.count is not None
+                else len(getattr(t_resp, "data", None) or [])
+            )
+        except Exception:  # noqa: BLE001
+            return 0
+
+    inscrieri = repo.get_inscrieri_by_eveniment(event_id)
+    return sum(
+        1
+        for i in inscrieri
+        if isinstance(i, dict) and str(i.get("status", "")).strip().lower() == "activa"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +201,7 @@ def _to_organizer_event(row: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-@organizer_bp.route("/api/organizer/events/<int:event_id>", methods=["GET"])
+@organizer_edit_bp.route("/api/organizer/events/<int:event_id>", methods=["GET"])
 @organizer_required
 def get_organizer_event(event_id: int) -> tuple[Any, int]:
     """
@@ -195,24 +221,7 @@ def get_organizer_event(event_id: int) -> tuple[Any, int]:
         if role != "admin" and str(row.get("organizer_id")) != str(user_id):
             return jsonify({"error": {"code": "forbidden", "message": "Access denied."}}), 403
 
-        # Numărăm înscrișii activi pentru acest eveniment
-        try:
-            t_resp = (
-                repo.supabase.table("tickets")
-                .select("id", count="exact")
-                .eq("event_id", event_id)
-                .neq("status", "cancelled")
-                .neq("status", "anulat")
-                .execute()
-            )
-            row["tickets_sold"] = (
-                t_resp.count
-                if t_resp.count is not None
-                else len(getattr(t_resp, "data", None) or [])
-            )
-        except Exception:  # noqa: BLE001
-            row["tickets_sold"] = 0
-
+        row["tickets_sold"] = _count_active_tickets(repo, event_id)
         return jsonify(_to_organizer_event(row)), 200
 
     # In-memory fallback
@@ -223,11 +232,12 @@ def get_organizer_event(event_id: int) -> tuple[Any, int]:
         return jsonify({"error": {"code": "forbidden", "message": "Access denied."}}), 403
     row = repo.to_row(ev)
     row["id"] = ev.id
+    row["tickets_sold"] = _count_active_tickets(repo, event_id)
     return jsonify(_to_organizer_event(row)), 200
 
 
-@organizer_bp.route("/api/organizer/events/<int:event_id>", methods=["PATCH", "PUT"])
-@organizer_bp.route("/api/evenimente/<int:event_id>", methods=["PATCH", "PUT"])
+@organizer_edit_bp.route("/api/organizer/events/<int:event_id>", methods=["PATCH", "PUT"])
+@organizer_edit_bp.route("/api/evenimente/<int:event_id>", methods=["PATCH", "PUT"])
 @organizer_required
 def update_organizer_event(event_id: int) -> tuple[Any, int]:
     """
@@ -242,26 +252,7 @@ def update_organizer_event(event_id: int) -> tuple[Any, int]:
     user_id = getattr(current_user, "id", None)
     role = getattr(current_user, "role", "")
 
-    # 1. Calculăm numărul de înscriși activi
-    active_tickets = 0
-    if repo.supabase is not None:
-        try:
-            t_resp = (
-                repo.supabase.table("tickets")
-                .select("id", count="exact")
-                .eq("event_id", event_id)
-                .neq("status", "cancelled")
-                .neq("status", "anulat")
-                .execute()
-            )
-            active_tickets = (
-                t_resp.count
-                if t_resp.count is not None
-                else len(getattr(t_resp, "data", None) or [])
-            )
-        except Exception:  # noqa: BLE001
-            active_tickets = 0
-
+    active_tickets = _count_active_tickets(repo, event_id)
     data: dict[str, Any] = request.get_json(silent=True) or {}
 
     from backend.application.evenimente.service import EvenimentService
@@ -300,7 +291,6 @@ def update_organizer_event(event_id: int) -> tuple[Any, int]:
 
     ev_dict = result.get("eveniment", {})
 
-    # Dacă suntem pe Supabase, sincronizăm și câmpurile adiționale dacă există
     if repo.supabase is not None:
         refreshed = repo.supabase.table("events").select("*").eq("id", event_id).execute()
         refreshed_rows = getattr(refreshed, "data", None) or []
