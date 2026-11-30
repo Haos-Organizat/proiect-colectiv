@@ -345,3 +345,36 @@ class EvenimentService:
         if actualizat is None:
             return {"error": "Evenimentul nu a putut fi anulat.", "code": 500}
         return {"eveniment": actualizat.to_dict(), "code": 200}
+
+    def delete_eveniment(
+        self, event_id: Any, user_id: int | None, user_role: str | None
+    ) -> dict[str, Any]:
+        if isinstance(event_id, bool):
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+        try:
+            parsed_id = int(event_id)
+        except (ValueError, TypeError):
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+
+        ev = self.eveniment_repository.get_by_id(parsed_id) if parsed_id > 0 else None
+        if ev is None:
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+
+        este_admin = user_role == "admin"
+        este_creator = (
+            user_id is not None and ev.creator_id is not None and int(ev.creator_id) == int(user_id)
+        )
+        if not (este_admin or este_creator):
+            return {
+                "error": "Doar creatorul evenimentului sau un administrator îl poate șterge.",
+                "code": 403,
+            }
+
+        if ev.status not in ("anulat", "cancelled"):
+            return {
+                "error": "Doar evenimentele anulate pot fi șterse din listă.",
+                "code": 409,
+            }
+
+        self.eveniment_repository.delete(parsed_id)
+        return {"deleted": True, "code": 204}

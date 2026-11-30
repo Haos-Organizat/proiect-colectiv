@@ -1,5 +1,14 @@
-import { ArrowSquareOut, CheckCircle, PencilSimple, Plus } from '@phosphor-icons/react';
-import { Link, useLocation } from 'react-router';
+import {
+  ArrowSquareOut,
+  CheckCircle,
+  PencilSimple,
+  Plus,
+  Prohibit,
+  Trash,
+  Users,
+} from '@phosphor-icons/react';
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { organizerApi } from '@/api/endpoints';
 import { ErrorState } from '@/components/PageState';
 import { OrganizerRowSkeleton, SkeletonGroup } from '@/components/Skeletons';
@@ -11,9 +20,9 @@ import { formatDateTime, formatPrice } from '@/lib/format';
 import type { EventStatus, OrganizerEvent } from '@/types/api';
 
 const STATUS: Record<EventStatus, { label: string; variant: 'success' | 'muted' | 'outline' }> = {
-  published: { label: 'Published', variant: 'success' },
-  draft: { label: 'Draft', variant: 'outline' },
-  cancelled: { label: 'Cancelled', variant: 'muted' },
+  published: { label: 'Publicat', variant: 'success' },
+  draft: { label: 'Ciornă', variant: 'outline' },
+  cancelled: { label: 'Anulat', variant: 'muted' },
 };
 
 export function OrganizerDashboardPage() {
@@ -29,6 +38,10 @@ export function OrganizerDashboardPage() {
     { sold: 0, revenue: 0, live: 0 },
   );
 
+  const now = new Date();
+  const upcoming = events.data?.filter((e) => new Date(e.startsAt) >= now) ?? [];
+  const past = events.data?.filter((e) => new Date(e.startsAt) < now) ?? [];
+
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-10 md:px-8 md:py-16">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-6">
@@ -37,11 +50,13 @@ export function OrganizerDashboardPage() {
           <p className="type-label text-primary-text">Organizer</p>
           <h1 className="type-h1">Your events.</h1>
         </div>
-        <Button asChild>
-          <Link to="/organizer/events/new">
-            <Plus /> Create event
-          </Link>
-        </Button>
+        {events.status === 'success' && events.data.length > 0 && (
+          <Button asChild>
+            <Link to="/organizer/events/new">
+              <Plus /> Create event
+            </Link>
+          </Button>
+        )}
       </div>
 
       {saved && (
@@ -78,20 +93,44 @@ export function OrganizerDashboardPage() {
       )}
       {events.status === 'success' && events.data.length === 0 && (
         <div className="grid justify-items-start gap-4 rounded-[16px] border border-border bg-card p-6">
-          <p className="type-h3">No events yet.</p>
+          <p className="type-h3">Nu ai creat încă niciun eveniment.</p>
           <p className="text-muted-foreground">
             Create your first event. You can save it as a draft and publish later.
           </p>
+          <Button asChild>
+            <Link to="/organizer/events/new">
+              <Plus /> Create event
+            </Link>
+          </Button>
         </div>
       )}
       {events.status === 'success' && events.data.length > 0 && (
-        <ul className="grid gap-3">
-          {events.data.map((e) => (
-            <li key={e.id}>
-              <EventRow event={e} />
-            </li>
-          ))}
-        </ul>
+        <div className="grid gap-10">
+          {upcoming.length > 0 && (
+            <section className="grid gap-3">
+              <h2 className="type-h3 border-b border-border pb-3">Viitoare</h2>
+              <ul className="grid gap-3">
+                {upcoming.map((e) => (
+                  <li key={e.id}>
+                    <EventRow event={e} refetch={events.retry} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {past.length > 0 && (
+            <section className="grid gap-3">
+              <h2 className="type-h3 border-b border-border pb-3">Trecute</h2>
+              <ul className="grid gap-3">
+                {past.map((e) => (
+                  <li key={e.id}>
+                    <EventRow event={e} refetch={events.retry} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
       )}
     </div>
   );
@@ -106,9 +145,42 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function EventRow({ event: e }: { event: OrganizerEvent }) {
+function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () => void }) {
+  const navigate = useNavigate();
   const pct = Math.round((e.ticketsSold / e.capacity) * 100);
   const status = STATUS[e.status];
+  const isPast = new Date(e.startsAt) < new Date();
+  const isCancelled = e.status === 'cancelled';
+  const canEdit = !isPast && !isCancelled;
+  const [cancelling, setCancelling] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleCancel = async () => {
+    if (!window.confirm('Anulezi acest eveniment? Participanții vor fi notificați prin email.'))
+      return;
+    setCancelling(true);
+    try {
+      await organizerApi.cancelEvent(e.id);
+      refetch();
+    } catch {
+      // keep button enabled; user can retry
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm('Ștergi definitiv acest eveniment anulat din lista ta?')) return;
+    setDeleting(true);
+    try {
+      await organizerApi.deleteEvent(e.id);
+      refetch();
+    } catch {
+      // keep button enabled; user can retry
+    } finally {
+      setDeleting(false);
+    }
+  };
   return (
     <article className="grid gap-4 rounded-[16px] border border-border bg-card p-4 sm:grid-cols-[120px_1fr_auto] sm:items-center">
       <img
@@ -146,16 +218,51 @@ function EventRow({ event: e }: { event: OrganizerEvent }) {
         </div>
       </div>
       <div className="flex gap-2 sm:flex-col">
-        <Button variant="outline" size="sm" asChild className="flex-1">
-          <Link to={`/organizer/events/${e.id}/edit`}>
-            <PencilSimple /> Edit
-          </Link>
-        </Button>
+        {/* Vezi */}
         {e.status === 'published' && (
           <Button variant="ghost" size="sm" asChild className="flex-1">
             <Link to={`/events/${e.slug}`}>
               <ArrowSquareOut /> View
             </Link>
+          </Button>
+        )}
+        {/* Editează */}
+        {canEdit && (
+          <Button variant="outline" size="sm" asChild className="flex-1">
+            <Link to={`/organizer/events/${e.id}/edit`}>
+              <PencilSimple /> Edit
+            </Link>
+          </Button>
+        )}
+        {/* Participanți */}
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          onClick={() => navigate(`/organizer/events/${e.id}/participants`)}
+        >
+          <Users /> Participants
+        </Button>
+        {/* Anulează / Șterge */}
+        {!isCancelled ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="flex-1 text-destructive hover:text-destructive"
+            onClick={handleCancel}
+            disabled={cancelling}
+          >
+            <Prohibit /> {cancelling ? 'Cancelling…' : 'Cancel'}
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="flex-1 text-destructive hover:text-destructive"
+            onClick={handleDelete}
+            disabled={deleting}
+          >
+            <Trash /> {deleting ? 'Deleting…' : 'Delete'}
           </Button>
         )}
       </div>

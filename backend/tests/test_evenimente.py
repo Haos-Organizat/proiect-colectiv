@@ -697,3 +697,28 @@ def test_api_events_filtre_categorie_perioada_si_cautare(monkeypatch: Any) -> No
     res_empty = client.get("/api/events?category=volunteering&period=today")
     assert res_empty.status_code == 200
     assert res_empty.get_json() == []
+
+
+def test_delete_eveniment_doar_anulat_si_doar_creator_sau_admin() -> None:
+    repo = _repo(
+        _eveniment(_viitor(), status="activ", creator_id=3),
+        _eveniment(_viitor(), status="anulat", creator_id=3),
+    )
+    service = EvenimentService(repo)
+
+    # 1. Eveniment activ nu poate fi șters -> 409
+    res_active = service.delete_eveniment(1, user_id=3, user_role="organizator")
+    assert res_active["code"] == 409
+
+    # 2. Alt organizator nu poate șterge -> 403
+    res_other = service.delete_eveniment(2, user_id=4, user_role="organizator")
+    assert res_other["code"] == 403
+
+    # 3. Creatorul poate șterge evenimentul anulat -> 204
+    res_ok = service.delete_eveniment(2, user_id=3, user_role="organizator")
+    assert res_ok["code"] == 204
+    assert repo.get_by_id(2) is None
+
+    # 4. Inexistent -> 404
+    res_missing = service.delete_eveniment(2, user_id=3, user_role="organizator")
+    assert res_missing["code"] == 404
