@@ -6,62 +6,18 @@ and updating an event. All routes require the caller to be authenticated
 and to hold the 'organizator' (or 'admin') role.
 """
 
-from collections.abc import Callable
-from datetime import datetime, timedelta
-from functools import wraps
 from typing import Any
 
 from backend.infrastructure.evenimente_repository import EvenimentRepository
+from backend.server.routes.organizer import (
+    _repo,
+    _to_organizer_event,
+    organizer_required,
+)
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
 organizer_edit_bp = Blueprint("organizer_edit", __name__)
-
-# ---------------------------------------------------------------------------
-# Auth helpers
-# ---------------------------------------------------------------------------
-
-
-def _require_organizer_or_admin() -> Any:
-    """Return the current user or raise 401/403."""
-    if not getattr(current_user, "is_authenticated", False):
-        return None, (
-            jsonify({"error": {"code": "unauthenticated", "message": "Log in to continue."}}),
-            401,
-        )
-    role = getattr(current_user, "role", None)
-    is_active = getattr(current_user, "is_active", True)
-    if not is_active or role not in ("organizator", "admin"):
-        return None, (
-            jsonify(
-                {"error": {"code": "forbidden", "message": "Only organizer accounts can do this."}}
-            ),
-            403,
-        )
-    return current_user, None
-
-
-def organizer_required(f: Callable[..., Any]) -> Callable[..., Any]:
-    @wraps(f)
-    def decorated(*args: Any, **kwargs: Any) -> Any:
-        _user, err = _require_organizer_or_admin()
-        if err:
-            return err
-        return f(*args, **kwargs)
-
-    return decorated
-
-
-# ---------------------------------------------------------------------------
-# Repository factory (avoids circular imports)
-# ---------------------------------------------------------------------------
-
-
-def _repo() -> EvenimentRepository:
-    import backend.api.index as api_index
-
-    supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
-    return EvenimentRepository(supabase_obj)
 
 
 def _count_active_tickets(repo: EvenimentRepository, event_id: int) -> int:
@@ -88,112 +44,6 @@ def _count_active_tickets(repo: EvenimentRepository, event_id: int) -> int:
         for i in inscrieri
         if isinstance(i, dict) and str(i.get("status", "")).strip().lower() == "activa"
     )
-
-
-# ---------------------------------------------------------------------------
-# Serialisation helpers
-# ---------------------------------------------------------------------------
-
-_STATUS_MAP = {
-    "activ": "published",
-    "draft": "draft",
-    "anulat": "cancelled",
-    "cancelled": "cancelled",
-    "published": "published",
-}
-
-_CATEGORY_TO_FRONTEND = {
-    "sport": "sport",
-    "it": "tech",
-    "tehnologie": "tech",
-    "tech": "tech",
-    "cultura": "culture",
-    "cultură": "culture",
-    "cultural": "culture",
-    "culture": "culture",
-    "petrecere": "party",
-    "petreceri": "party",
-    "party": "party",
-    "voluntariat": "volunteering",
-    "volunteering": "volunteering",
-    "educatie": "education",
-    "educație": "education",
-    "education": "education",
-    "altele": "other",
-    "other": "other",
-    "muzica": "other",
-    "muzică": "other",
-    "concert": "other",
-    "cariera": "other",
-    "carieră": "other",
-    "career": "other",
-    "workshop": "other",
-}
-
-
-def _category_to_frontend(raw: str) -> str:
-    return _CATEGORY_TO_FRONTEND.get((raw or "").strip().lower(), "other")
-
-
-def _to_organizer_event(row: dict[str, Any]) -> dict[str, Any]:
-    """
-    Convert a raw DB row (events table) to the OrganizerEvent shape the
-    frontend expects (api-contract.md / frontend/src/types/api.ts).
-    """
-    raw_status = row.get("status", "activ")
-    frontend_status = _STATUS_MAP.get(raw_status, "published")
-
-    capacity: int = row.get("capacity") or 0
-    tickets_sold: int = row.get("tickets_sold") or 0
-    price_amount: int = round(float(row.get("price") or 0) * 100)
-
-    start_time = str(row.get("start_time") or "")
-    end_time = row.get("end_time")
-    if not end_time and start_time:
-        try:
-            s_dt = datetime.fromisoformat(start_time)
-            end_time = (s_dt + timedelta(hours=3)).isoformat()
-        except Exception:  # noqa: BLE001
-            end_time = start_time
-    elif not end_time:
-        end_time = start_time
-
-    organizer_id = row.get("organizer_id")
-
-    raw_loc = row.get("location") or row.get("venue") or ""
-    venue = raw_loc
-    city = row.get("city") or ""
-    if not city and ", " in raw_loc:
-        parts = raw_loc.rsplit(", ", 1)
-        venue = parts[0]
-        city = parts[1]
-
-    return {
-        # EventSummary fields
-        "id": str(row.get("id", "")),
-        "slug": row.get("slug") or str(row.get("id", "")),
-        "title": row.get("title", ""),
-        "category": _category_to_frontend(row.get("category", "")),
-        "startsAt": start_time,
-        "endsAt": end_time,
-        "venue": venue,
-        "city": city or "Cluj-Napoca",
-        "imageUrl": row.get("image_url") or "/mock/events/hero.webp",
-        "price": {"amount": price_amount, "currency": "RON"},
-        "ticketsLeft": max(0, capacity - tickets_sold),
-        # EventDetail extras
-        "description": row.get("description", ""),
-        "organizer": {
-            "id": str(organizer_id) if organizer_id else "",
-            "name": row.get("organizer_name", ""),
-        },
-        "capacity": capacity,
-        "maxPerOrder": row.get("max_per_order") or 10,
-        # OrganizerEvent extras
-        "status": frontend_status,
-        "ticketsSold": tickets_sold,
-        "revenue": {"amount": price_amount * tickets_sold, "currency": "RON"},
-    }
 
 
 # ---------------------------------------------------------------------------

@@ -871,7 +871,7 @@ def test_api_organizer_edit_counts_only_activa_tickets(monkeypatch: Any) -> None
 
     client = _client_cu_utilizatori(monkeypatch, repo)
     monkeypatch.setattr(
-        "backend.server.routes.organizer_edit.EvenimentRepository", lambda _db=None: repo
+        "backend.server.routes.organizer.EvenimentRepository", lambda _db=None: repo
     )
     _login(client, "org@ubbcluj.ro")
 
