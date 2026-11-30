@@ -151,6 +151,69 @@ function readFile(file: File) {
   });
 }
 
+const BUCHAREST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Bucharest',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function bucharestDayParts(date: Date): { year: number; month: number; day: number } {
+  const [year, month, day] = BUCHAREST_DATE_FMT.format(date).split('-').map(Number);
+  return { year, month, day };
+}
+
+function matchesPeriod(startsAt: string, period: string | null, now = new Date()): boolean {
+  const normalized = (period ?? '').trim().toLowerCase();
+  if (
+    !normalized ||
+    normalized === 'any' ||
+    normalized === 'all' ||
+    normalized === 'oricand' ||
+    normalized === 'oricând'
+  ) {
+    return true;
+  }
+
+  const eventDate = new Date(startsAt);
+  if (Number.isNaN(eventDate.getTime())) return false;
+
+  const ev = bucharestDayParts(eventDate);
+  const ref = bucharestDayParts(now);
+
+  if (normalized === 'today' || normalized === 'azi') {
+    return ev.year === ref.year && ev.month === ref.month && ev.day === ref.day;
+  }
+
+  if (
+    normalized === 'week' ||
+    normalized === 'this_week' ||
+    normalized === 'saptamana_asta' ||
+    normalized === 'săptămâna_asta' ||
+    normalized === 'saptamana asta' ||
+    normalized === 'săptămâna asta'
+  ) {
+    const evUtc = Date.UTC(ev.year, ev.month - 1, ev.day);
+    const refUtc = Date.UTC(ref.year, ref.month - 1, ref.day);
+    // Monday = 0, Sunday = 6
+    const refWeekday = (new Date(refUtc).getUTCDay() + 6) % 7;
+    const weekStart = refUtc - refWeekday * 86_400_000;
+    const weekEnd = weekStart + 6 * 86_400_000;
+    return evUtc >= weekStart && evUtc <= weekEnd;
+  }
+
+  if (
+    normalized === 'month' ||
+    normalized === 'this_month' ||
+    normalized === 'luna_asta' ||
+    normalized === 'luna asta'
+  ) {
+    return ev.year === ref.year && ev.month === ref.month;
+  }
+
+  return false;
+}
+
 type Handler = (ctx: { params: string[]; query: URLSearchParams; body: unknown }) => unknown;
 
 const routes: [string, RegExp, Handler][] = [
@@ -200,10 +263,12 @@ const routes: [string, RegExp, Handler][] = [
     /^\/events$/,
     ({ query }) => {
       const category = query.get('category');
+      const period = query.get('period') ?? query.get('perioada');
       const q = query.get('q')?.toLowerCase();
       return db.events
         .filter((e) => e.status === 'published' && new Date(e.endsAt) > new Date())
         .filter((e) => !category || e.category === category)
+        .filter((e) => matchesPeriod(e.startsAt, period))
         .filter((e) => !q || `${e.title} ${e.venue} ${e.city}`.toLowerCase().includes(q))
         .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
         .map(summary);

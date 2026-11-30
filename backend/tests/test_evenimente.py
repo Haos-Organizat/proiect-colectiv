@@ -517,3 +517,183 @@ def test_api_eveniment_anulat_nu_apare_in_lista_dar_are_pagina(monkeypatch: Any)
     detalii = client.get("/api/evenimente/1")
     assert detalii.status_code == 200
     assert detalii.get_json()["status"] == "anulat"
+
+
+# ---------- Filtre după categorie și dată (#23 / KAN-37) ----------
+
+
+def _ev_cu_detalii(
+    titlu: str,
+    categorie: str,
+    data_ora: str,
+    loc: str = "Cluj-Napoca",
+    status: str = "activ",
+) -> Eveniment:
+    return Eveniment(
+        id=None,
+        titlu=titlu,
+        descriere="Descriere eveniment pentru testare filtre.",
+        categorie=categorie,
+        data_ora=data_ora,
+        loc=loc,
+        numar_locuri=100,
+        organizatie_id=3,
+        creator_id=3,
+        status=status,
+    )
+
+
+def test_list_evenimente_filtru_perioada_azi_saptamana_luna_oricand() -> None:
+    from datetime import timezone
+
+    bucharest_tz = timezone(timedelta(hours=2))
+    # Miercuri, 11 noiembrie 2026 (Luni = 9 nov, Duminică = 15 nov)
+    ref_wednesday = datetime(2026, 11, 11, 14, 0, tzinfo=bucharest_tz)
+
+    repo = _repo(
+        _ev_cu_detalii("Luna trecută", "sport", "2026-10-31T18:00:00+02:00"),
+        _ev_cu_detalii("Început de lună", "sport", "2026-11-01T10:00:00+02:00"),
+        _ev_cu_detalii("Duminica trecută", "IT", "2026-11-08T18:00:00+02:00"),
+        _ev_cu_detalii("Luni săptămâna asta", "IT", "2026-11-09T09:00:00+02:00"),
+        _ev_cu_detalii("Azi seara", "cultură", "2026-11-11T20:00:00+02:00"),
+        # 22:30 UTC pe 11 nov înseamnă 00:30+02:00 pe 12 nov (joi, nu azi!)
+        _ev_cu_detalii("Joi devreme (UTC)", "cultură", "2026-11-11T22:30:00Z"),
+        _ev_cu_detalii("Duminică săptămâna asta", "petreceri", "2026-11-15T22:00:00+02:00"),
+        _ev_cu_detalii("Luni săptămâna viitoare", "petreceri", "2026-11-16T12:00:00+02:00"),
+        _ev_cu_detalii("Final de lună", "educație", "2026-11-30T19:00:00+02:00"),
+        _ev_cu_detalii("Luna viitoare", "educație", "2026-12-01T10:00:00+02:00"),
+        _ev_cu_detalii("Anul viitor aceeași lună", "altele", "2027-11-11T15:00:00+02:00"),
+    )
+    service = EvenimentService(repo)
+
+    azi = service.list_evenimente(perioada="azi", now=ref_wednesday)
+    assert isinstance(azi, list)
+    assert [e["titlu"] for e in azi] == ["Azi seara"]
+
+    saptamana = service.list_evenimente(perioada="săptămâna asta", now=ref_wednesday)
+    assert isinstance(saptamana, list)
+    assert [e["titlu"] for e in saptamana] == [
+        "Luni săptămâna asta",
+        "Azi seara",
+        "Joi devreme (UTC)",
+        "Duminică săptămâna asta",
+    ]
+
+    luna = service.list_evenimente(perioada="luna asta", now=ref_wednesday)
+    assert isinstance(luna, list)
+    assert [e["titlu"] for e in luna] == [
+        "Început de lună",
+        "Duminica trecută",
+        "Luni săptămâna asta",
+        "Azi seara",
+        "Joi devreme (UTC)",
+        "Duminică săptămâna asta",
+        "Luni săptămâna viitoare",
+        "Final de lună",
+    ]
+
+    oricand = service.list_evenimente(perioada="oricând", now=ref_wednesday)
+    assert isinstance(oricand, list)
+    assert len(oricand) == 11
+
+
+def test_list_evenimente_saptamana_asta_pe_duminica_si_luni() -> None:
+    from datetime import timezone
+
+    bucharest_tz = timezone(timedelta(hours=2))
+    repo = _repo(
+        _ev_cu_detalii("Duminica anterioară", "sport", "2026-11-08T18:00:00+02:00"),
+        _ev_cu_detalii("Luni", "sport", "2026-11-09T09:00:00+02:00"),
+        _ev_cu_detalii("Duminică", "sport", "2026-11-15T20:00:00+02:00"),
+        _ev_cu_detalii("Luni următoare", "sport", "2026-11-16T09:00:00+02:00"),
+    )
+    service = EvenimentService(repo)
+
+    # Pe luni: săptămâna este Luni 9 nov -> Duminică 15 nov
+    on_monday = datetime(2026, 11, 9, 8, 0, tzinfo=bucharest_tz)
+    res_mon = service.list_evenimente(perioada="week", now=on_monday)
+    assert isinstance(res_mon, list)
+    assert [e["titlu"] for e in res_mon] == ["Luni", "Duminică"]
+
+    # Pe duminică: săptămâna este tot Luni 9 nov -> Duminică 15 nov
+    on_sunday = datetime(2026, 11, 15, 21, 0, tzinfo=bucharest_tz)
+    res_sun = service.list_evenimente(perioada="week", now=on_sunday)
+    assert isinstance(res_sun, list)
+    assert [e["titlu"] for e in res_sun] == ["Luni", "Duminică"]
+
+
+def test_list_evenimente_filtre_combinate_categorie_perioada_cautare_si_paginare() -> None:
+    from datetime import timezone
+
+    bucharest_tz = timezone(timedelta(hours=2))
+    ref_now = datetime(2026, 11, 11, 12, 0, tzinfo=bucharest_tz)
+
+    repo = _repo(
+        _ev_cu_detalii("Hackathon FSEGA", "IT", "2026-11-11T18:00:00+02:00", loc="FSEGA"),
+        _ev_cu_detalii("Hackathon Poli", "IT", "2026-11-13T18:00:00+02:00", loc="Observator"),
+        _ev_cu_detalii("Workshop Python", "IT", "2026-11-25T18:00:00+02:00", loc="FSEGA"),
+        _ev_cu_detalii("Concert FSEGA", "cultură", "2026-11-11T20:00:00+02:00", loc="FSEGA"),
+        _ev_cu_detalii(
+            "Hackathon Anulat", "IT", "2026-11-11T19:00:00+02:00", loc="FSEGA", status="anulat"
+        ),
+    )
+    service = EvenimentService(repo)
+
+    # Categorie IT + săptămâna asta + căutare "hackathon"
+    combined = service.list_evenimente(
+        categorie="tech", perioada="week", query="hackathon", now=ref_now
+    )
+    assert isinstance(combined, list)
+    assert [e["titlu"] for e in combined] == ["Hackathon FSEGA", "Hackathon Poli"]
+
+    # Categorie IT + azi + căutare "fsega"
+    narrow = service.list_evenimente(categorie="IT", perioada="today", query="fsega", now=ref_now)
+    assert isinstance(narrow, list)
+    assert [e["titlu"] for e in narrow] == ["Hackathon FSEGA"]
+
+    # Fără rezultate
+    empty = service.list_evenimente(
+        categorie="sport", perioada="today", query="hackathon", now=ref_now
+    )
+    assert empty == []
+
+    # Paginare păstrează filtrele
+    paged = service.list_evenimente(
+        categorie="IT", perioada="month", page=1, per_page=2, now=ref_now
+    )
+    assert isinstance(paged, dict)
+    assert paged["total"] == 3
+    assert paged["total_pages"] == 2
+    assert [e["titlu"] for e in paged["items"]] == ["Hackathon FSEGA", "Hackathon Poli"]
+
+
+def test_api_events_filtre_categorie_perioada_si_cautare(monkeypatch: Any) -> None:
+    now_local = datetime.now().astimezone()
+    today_iso = now_local.replace(hour=18, minute=0, second=0, microsecond=0).isoformat()
+    next_year_iso = (now_local + timedelta(days=400)).isoformat()
+
+    repo = _repo(
+        _ev_cu_detalii("Turneu Baschet Azi", "sport", today_iso, loc="Sala Sporturilor"),
+        _ev_cu_detalii("Hackathon Azi", "IT", today_iso, loc="FSEGA"),
+        _ev_cu_detalii("Turneu Baschet Viitor", "sport", next_year_iso, loc="Sala Sporturilor"),
+    )
+    client = _client_cu_utilizatori(monkeypatch, repo)
+
+    res_en = client.get("/api/events?category=sport&period=today&q=baschet")
+    assert res_en.status_code == 200
+    assert [e["titlu"] for e in res_en.get_json()] == ["Turneu Baschet Azi"]
+
+    res_ro = client.get("/api/evenimente?categorie=IT&perioada=azi")
+    assert res_ro.status_code == 200
+    assert [e["titlu"] for e in res_ro.get_json()] == ["Hackathon Azi"]
+
+    res_any = client.get("/api/events?category=sport&period=any")
+    assert res_any.status_code == 200
+    assert [e["titlu"] for e in res_any.get_json()] == [
+        "Turneu Baschet Azi",
+        "Turneu Baschet Viitor",
+    ]
+
+    res_empty = client.get("/api/events?category=volunteering&period=today")
+    assert res_empty.status_code == 200
+    assert res_empty.get_json() == []

@@ -1,4 +1,4 @@
-import type { EventCategory, EventSummary, User } from '@/types/api';
+import type { EventCategory, EventPeriod, EventSummary, User } from '@/types/api';
 import { ApiError, request } from './client';
 
 /*
@@ -178,9 +178,10 @@ export interface CreateEventInput {
 }
 
 export const flaskEvents = {
-  list: (params: { category?: EventCategory; q?: string } = {}) => {
+  list: (params: { category?: EventCategory; period?: EventPeriod; q?: string } = {}) => {
     const search = new URLSearchParams();
     if (params.category) search.set('category', params.category);
+    if (params.period && params.period !== 'any') search.set('period', params.period);
     if (params.q) search.set('q', params.q);
     const qs = search.toString();
     return request<FlaskEventItem[]>(`/events${qs ? `?${qs}` : ''}`).then((items) =>

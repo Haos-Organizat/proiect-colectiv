@@ -1,8 +1,89 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.application.evenimente.validator import EvenimentValidator
 from backend.domain.eveniment import Eveniment
+
+PERIOD_ALIASES: dict[str, str] = {
+    "azi": "today",
+    "today": "today",
+    "saptamana_asta": "week",
+    "săptămâna_asta": "week",
+    "saptamana asta": "week",
+    "săptămâna asta": "week",
+    "saptamana": "week",
+    "săptămâna": "week",
+    "this_week": "week",
+    "week": "week",
+    "luna_asta": "month",
+    "luna asta": "month",
+    "luna": "month",
+    "this_month": "month",
+    "month": "month",
+    "oricand": "any",
+    "oricând": "any",
+    "any": "any",
+    "all": "any",
+}
+
+
+def _get_reference_tz() -> tzinfo | None:
+    try:
+        return ZoneInfo("Europe/Bucharest")
+    except ZoneInfoNotFoundError:
+        return datetime.now().astimezone().tzinfo
+
+
+def _parse_event_datetime(data_ora: str) -> datetime | None:
+    if not isinstance(data_ora, str) or not data_ora.strip():
+        return None
+    normalized = data_ora.strip()
+    if normalized.endswith(("Z", "z")):
+        normalized = normalized[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(normalized)
+    except (ValueError, TypeError):
+        return None
+
+
+def _event_local_date(data_ora: str, ref_tz: tzinfo | None) -> date | None:
+    dt = _parse_event_datetime(data_ora)
+    if dt is None:
+        return None
+    if dt.tzinfo is not None and ref_tz is not None:
+        dt = dt.astimezone(ref_tz)
+    return dt.date()
+
+
+def _matches_period(data_ora: str, period: str, ref_date: date, ref_tz: tzinfo | None) -> bool:
+    if period == "any":
+        return True
+    event_date = _event_local_date(data_ora, ref_tz)
+    if event_date is None:
+        return False
+    if period == "today":
+        return event_date == ref_date
+    if period == "week":
+        # Saptamana asta inseamna de luni (weekday 0) pana duminica (weekday 6).
+        week_start = ref_date - timedelta(days=ref_date.weekday())
+        week_end = week_start + timedelta(days=6)
+        return week_start <= event_date <= week_end
+    if period == "month":
+        return event_date.year == ref_date.year and event_date.month == ref_date.month
+    return False
+
+
+def _sort_key_data_ora(item: dict[str, Any], ref_tz: tzinfo | None) -> tuple[int, float, str]:
+    raw = str(item.get("data_ora", ""))
+    dt = _parse_event_datetime(raw)
+    if dt is None:
+        return (1, 0.0, raw)
+    if dt.tzinfo is None and ref_tz is not None:
+        dt = dt.replace(tzinfo=ref_tz)
+    elif dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return (0, dt.timestamp(), raw)
 
 
 class EvenimentService:
@@ -70,14 +151,29 @@ class EvenimentService:
     def list_evenimente(
         self,
         categorie: str | None = None,
+        perioada: str | None = None,
         query: str | None = None,
         page: int | None = None,
         per_page: int = 12,
+        now: datetime | None = None,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         list_fn = getattr(self.eveniment_repository, "list_all", None)
         evenimente: list[Eveniment] = list_fn() if callable(list_fn) else []
         cat_filter = (categorie or "").strip().lower()
+        period_raw = (perioada or "").strip().lower()
         q_filter = (query or "").strip().lower()
+
+        if not period_raw:
+            canonical_period: str | None = "any"
+        else:
+            canonical_period = PERIOD_ALIASES.get(period_raw)
+
+        if now is not None:
+            ref_tz = now.tzinfo
+            ref_date = now.date()
+        else:
+            ref_tz = _get_reference_tz()
+            ref_date = datetime.now(ref_tz).date()
 
         aliases: dict[str, set[str]] = {
             "sport": {"sport"},
@@ -124,13 +220,20 @@ class EvenimentService:
             "other": {"other", "altele", "social", "sociale"},
             "altele": {"other", "altele", "social", "sociale"},
         }
-        allowed_cats = aliases.get(cat_filter, {cat_filter}) if cat_filter else set()
+        allowed_cats = (
+            set() if cat_filter in {"", "all", "toate"} else aliases.get(cat_filter, {cat_filter})
+        )
 
         result: list[dict[str, Any]] = []
         for ev in evenimente:
             if ev.status == "anulat":
                 continue
             if allowed_cats and ev.categorie.strip().lower() not in allowed_cats:
+                continue
+            if canonical_period is None or (
+                canonical_period != "any"
+                and not _matches_period(ev.data_ora, canonical_period, ref_date, ref_tz)
+            ):
                 continue
             if q_filter and q_filter not in f"{ev.titlu} {ev.loc}".lower():
                 continue
@@ -148,6 +251,8 @@ class EvenimentService:
             item = ev.to_dict()
             item["locuri_ramase"] = max(0, ev.numar_locuri - active_count)
             result.append(item)
+
+        result.sort(key=lambda item: _sort_key_data_ora(item, ref_tz))
 
         if page is None:
             return result
