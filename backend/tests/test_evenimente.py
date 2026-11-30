@@ -888,3 +888,29 @@ def test_api_organizer_edit_counts_only_activa_tickets(monkeypatch: Any) -> None
     res_ok = client.patch("/api/organizer/events/1", json={"capacity": 2})
     assert res_ok.status_code == 200
     assert res_ok.get_json()["capacity"] == 2
+
+
+def test_api_organizer_events_counts_only_activa_tickets_and_no_delete_route(
+    monkeypatch: Any,
+) -> None:
+    repo = _repo(_eveniment(_viitor(), creator_id=3), _eveniment(_viitor(), creator_id=4))
+    repo.add_inscriere({"id": 1, "event_id": 1, "user_id": 2, "status": "activa"})
+    repo.add_inscriere({"id": 2, "event_id": 1, "user_id": 5, "status": "anulata"})
+    repo.add_inscriere({"id": 3, "event_id": 1, "user_id": 6, "status": "renuntat"})
+    client = _client_cu_utilizatori(monkeypatch, repo)
+    monkeypatch.setattr(
+        "backend.server.routes.organizer.EvenimentRepository", lambda _db=None: repo
+    )
+
+    _login(client, "org@ubbcluj.ro")
+
+    res = client.get("/api/organizer/events")
+    assert res.status_code == 200
+    events = res.get_json()
+    assert len(events) == 1
+    assert events[0]["id"] == "1"
+    assert events[0]["ticketsSold"] == 1
+    assert events[0]["ticketsLeft"] == 49
+
+    # Ruta DELETE nu există pentru evenimente (405 deoarece ruta există doar pentru GET/PATCH/PUT)
+    assert client.delete("/api/organizer/events/1").status_code in (404, 405)

@@ -74,6 +74,15 @@ export interface EventPayload {
   status: 'draft' | 'published';
 }
 
+export interface Participant {
+  ticketId: string;
+  code: string;
+  status: string;
+  purchasedAt: string;
+  holderName: string;
+  email: string;
+}
+
 export const organizerApi = {
   events: () => request<OrganizerEvent[]>('/organizer/events'),
   event: (id: string) => request<OrganizerEvent>(`/organizer/events/${encodeURIComponent(id)}`),
@@ -99,4 +108,6 @@ export const organizerApi = {
     form.append('file', file);
     return request<{ url: string }>('/organizer/uploads', { method: 'POST', body: form });
   },
+  participants: (id: string) =>
+    request<Participant[]>(`/organizer/events/${encodeURIComponent(id)}/participants`),
 };

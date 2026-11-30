@@ -1,0 +1,287 @@
+"""
+Blueprint: /api/organizer/*
+
+Handles organizer-specific event listing and participants.
+All routes require the caller to be authenticated and to hold the 'organizator' (or 'admin') role.
+"""
+
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from functools import wraps
+from typing import Any
+
+from backend.infrastructure.evenimente_repository import EvenimentRepository
+from flask import Blueprint, jsonify
+from flask_login import current_user
+
+organizer_bp = Blueprint("organizer", __name__)
+
+# ---------------------------------------------------------------------------
+# Auth helpers
+# ---------------------------------------------------------------------------
+
+
+def _require_organizer_or_admin() -> Any:
+    """Return the current user or raise 401/403."""
+    if not getattr(current_user, "is_authenticated", False):
+        return None, (
+            jsonify({"error": {"code": "unauthenticated", "message": "Log in to continue."}}),
+            401,
+        )
+    role = getattr(current_user, "role", None)
+    is_active = getattr(current_user, "is_active", True)
+    if not is_active or role not in ("organizator", "admin"):
+        return None, (
+            jsonify(
+                {"error": {"code": "forbidden", "message": "Only organizer accounts can do this."}}
+            ),
+            403,
+        )
+    return current_user, None
+
+
+def organizer_required(f: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(f)
+    def decorated(*args: Any, **kwargs: Any) -> Any:
+        _user, err = _require_organizer_or_admin()
+        if err:
+            return err
+        return f(*args, **kwargs)
+
+    return decorated
+
+
+# ---------------------------------------------------------------------------
+# Repository factory (avoids circular imports)
+# ---------------------------------------------------------------------------
+
+
+def _repo() -> EvenimentRepository:
+    import backend.api.index as api_index
+
+    supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
+    return EvenimentRepository(supabase_obj)
+
+
+# ---------------------------------------------------------------------------
+# Serialisation helpers
+# ---------------------------------------------------------------------------
+
+_STATUS_MAP = {
+    "activ": "published",
+    "draft": "draft",
+    "anulat": "cancelled",
+    "cancelled": "cancelled",
+    "published": "published",
+}
+
+_CATEGORY_TO_FRONTEND = {
+    "sport": "sport",
+    "it": "tech",
+    "tehnologie": "tech",
+    "tech": "tech",
+    "cultura": "culture",
+    "cultură": "culture",
+    "cultural": "culture",
+    "culture": "culture",
+    "petrecere": "party",
+    "petreceri": "party",
+    "party": "party",
+    "voluntariat": "volunteering",
+    "volunteering": "volunteering",
+    "educatie": "education",
+    "educație": "education",
+    "education": "education",
+    "altele": "other",
+    "other": "other",
+    "muzica": "other",
+    "muzică": "other",
+    "concert": "other",
+    "cariera": "other",
+    "carieră": "other",
+    "career": "other",
+    "workshop": "other",
+}
+
+
+def _category_to_frontend(raw: str) -> str:
+    return _CATEGORY_TO_FRONTEND.get((raw or "").strip().lower(), "other")
+
+
+def _to_organizer_event(row: dict[str, Any]) -> dict[str, Any]:
+    """
+    Convert a raw DB row (events table) to the OrganizerEvent shape the
+    frontend expects (api-contract.md / frontend/src/types/api.ts).
+    """
+    raw_status = row.get("status", "activ")
+    frontend_status = _STATUS_MAP.get(raw_status, "published")
+
+    capacity: int = row.get("capacity") or 0
+    tickets_sold: int = row.get("tickets_sold") or 0
+    price_amount: int = round(float(row.get("price") or 0) * 100)
+
+    start_time = str(row.get("start_time") or "")
+    end_time = row.get("end_time")
+    if not end_time and start_time:
+        try:
+            s_dt = datetime.fromisoformat(start_time)
+            end_time = (s_dt + timedelta(hours=3)).isoformat()
+        except Exception:  # noqa: BLE001
+            end_time = start_time
+    elif not end_time:
+        end_time = start_time
+
+    organizer_id = row.get("organizer_id")
+
+    raw_loc = row.get("location") or row.get("venue") or ""
+    venue = raw_loc
+    city = row.get("city") or ""
+    if not city and ", " in raw_loc:
+        parts = raw_loc.rsplit(", ", 1)
+        venue = parts[0]
+        city = parts[1]
+
+    return {
+        # EventSummary fields
+        "id": str(row.get("id", "")),
+        "slug": row.get("slug") or str(row.get("id", "")),
+        "title": row.get("title", ""),
+        "category": _category_to_frontend(row.get("category", "")),
+        "startsAt": start_time,
+        "endsAt": end_time,
+        "venue": venue,
+        "city": city or "Cluj-Napoca",
+        "imageUrl": row.get("image_url") or "/mock/events/hero.webp",
+        "price": {"amount": price_amount, "currency": "RON"},
+        "ticketsLeft": max(0, capacity - tickets_sold),
+        # EventDetail extras
+        "description": row.get("description", ""),
+        "organizer": {
+            "id": str(organizer_id) if organizer_id else "",
+            "name": row.get("organizer_name", ""),
+        },
+        "capacity": capacity,
+        "maxPerOrder": row.get("max_per_order") or 10,
+        # OrganizerEvent extras
+        "status": frontend_status,
+        "ticketsSold": tickets_sold,
+        "revenue": {"amount": price_amount * tickets_sold, "currency": "RON"},
+    }
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+
+@organizer_bp.route("/api/organizer/events", methods=["GET"])
+@organizer_required
+def list_organizer_events() -> tuple[Any, int]:
+    """
+    GET /api/organizer/events
+    Returns all events created by the logged-in organizer,
+    sorted by start_time ascending.
+    """
+    repo = _repo()
+    user_id = getattr(current_user, "id", None)
+    role = getattr(current_user, "role", "")
+
+    if repo.supabase is not None:
+        stmt = repo.supabase.table("events").select("*")
+        if role != "admin":
+            stmt = stmt.eq("organizer_id", user_id)
+        response = stmt.order("start_time", desc=False).execute()
+        rows = getattr(response, "data", None) or []
+
+        # Calculăm numărul de înscriși activi pentru fiecare eveniment
+        event_ids = [r["id"] for r in rows if "id" in r]
+        sold_map: dict[Any, int] = {}
+        if event_ids:
+            try:
+                t_resp = (
+                    repo.supabase.table("tickets")
+                    .select("event_id")
+                    .in_("event_id", event_ids)
+                    .eq("status", "activa")
+                    .execute()
+                )
+                for t in getattr(t_resp, "data", None) or []:
+                    eid = t.get("event_id")
+                    sold_map[eid] = sold_map.get(eid, 0) + 1
+            except Exception:  # noqa: BLE001, S110
+                pass
+
+        for r in rows:
+            r["tickets_sold"] = sold_map.get(r.get("id"), 0)
+
+        events = [_to_organizer_event(r) for r in rows]
+    else:
+        # In-memory fallback (tests / no DB)
+        all_events = repo.list_all()
+        if role != "admin":
+            all_events = [e for e in all_events if str(e.creator_id) == str(user_id)]
+        events = []
+        for e in all_events:
+            row = repo.to_row(e)
+            row["id"] = e.id
+            inscrieri = repo.get_inscrieri_by_eveniment(e.id) if e.id is not None else []
+            row["tickets_sold"] = sum(
+                1
+                for i in inscrieri
+                if isinstance(i, dict) and str(i.get("status", "")).strip().lower() == "activa"
+            )
+            events.append(_to_organizer_event(row))
+
+    return jsonify(events), 200
+
+
+@organizer_bp.route("/api/organizer/events/<int:event_id>/participants", methods=["GET"])
+@organizer_required
+def list_participants(event_id: int) -> tuple[Any, int]:
+    """
+    GET /api/organizer/events/<id>/participants
+    Returns the list of ticket holders for a given event.
+    Only accessible to the event creator or an admin.
+    """
+    repo = _repo()
+    user_id = getattr(current_user, "id", None)
+    role = getattr(current_user, "role", "")
+
+    if repo.supabase is None:
+        return jsonify([]), 200
+
+    # Ownership check
+    ev_resp = repo.supabase.table("events").select("organizer_id").eq("id", event_id).execute()
+    ev_rows = getattr(ev_resp, "data", None) or []
+    if not ev_rows:
+        return jsonify({"error": {"code": "not_found", "message": "Event not found."}}), 404
+    if role != "admin" and str(ev_rows[0].get("organizer_id")) != str(user_id):
+        return jsonify({"error": {"code": "forbidden", "message": "Access denied."}}), 403
+
+    # Fetch tickets joined with users
+    t_resp = (
+        repo.supabase.table("tickets")
+        .select("id, code, status, purchased_at, users(first_name, last_name, email)")
+        .eq("event_id", event_id)
+        .execute()
+    )
+    tickets = getattr(t_resp, "data", None) or []
+
+    result = []
+    for t in tickets:
+        user_info = t.get("users") or {}
+        holder_name = (
+            f"{user_info.get('first_name', '')} {user_info.get('last_name', '')}"
+        ).strip()
+        result.append(
+            {
+                "ticketId": str(t.get("id", "")),
+                "code": t.get("code", ""),
+                "status": t.get("status", ""),
+                "purchasedAt": t.get("purchased_at", ""),
+                "holderName": holder_name,
+                "email": user_info.get("email", ""),
+            }
+        )
+
+    return jsonify(result), 200
