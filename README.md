@@ -120,14 +120,52 @@ If running directly on your host machine without containers:
 
 ## Database Management & Migrations
 
-Local database migrations live in `supabase/migrations/` and test seed data lives in `supabase/seed.sql`.
+Database migrations live in `supabase/migrations/` and optional seed data lives in `supabase/seed.sql`.
 
-- **Reset / Apply Migrations locally**: Run `just reset-db` (or `just db-reset`). This resets your local database, executes all SQL migration files in timestamp order, and populates `seed.sql`.
+- **Reset / Apply Migrations locally**: Run `just reset-db` (or `just db-reset`). This resets your local Docker database, executes all SQL migration files in timestamp order, and populates `seed.sql` if present.
 - **Create a new migration**:
   ```bash
   npx supabase migration new <migration_name>
   ```
-- **Sync to Supabase Cloud**: Link your project (`npx supabase link --project-ref <id>`) and push with `npx supabase db push`.
+- **Sync migrations to Supabase Cloud**:
+  1. Log in and link your local repo once:
+     ```bash
+     npx supabase login
+     npx supabase link --project-ref <project-ref>
+     ```
+  2. Push all pending migrations to the remote cloud database:
+     ```bash
+     just push-db    # alias: just db-push (runs `supabase db push --remote`)
+     ```
+  *(Note: newer Supabase CLI versions default `supabase db push` to the local Docker stack unless `--remote` is passed; `just push-db` passes `--remote` automatically.)*
+
+---
+
+## Local DB vs. Supabase Cloud Development
+
+The repo supports switching between your local Docker database and the shared Supabase Cloud database without editing `.env` back and forth:
+
+| Mode | Command | Env File | Requires Docker? |
+| :--- | :--- | :--- | :--- |
+| **Local Docker DB** | `just dev` | `.env` (from `.env.example`) | Yes |
+| **Supabase Cloud DB** | `just dev-cloud` | `.env.cloud` (from `.env.cloud.example`) | **No** |
+| **Frontend Mock Mode** | `cd frontend && npm run dev` | `frontend/.env.local` (`VITE_USE_MOCKS=true`) | **No** |
+
+### Running against Supabase Cloud (`just dev-cloud`)
+1. Copy `.env.cloud.example` to `.env.cloud` (never commit `.env.cloud` to Git!).
+2. Fill in `.env.cloud` with your cloud project's **Project URL** (`https://<project-ref>.supabase.co`), a strong `SECRET_KEY` (`openssl rand -hex 32`), and the **Secret key** (`sb_secret_...` or legacy `service_role` key — **not** the `sb_publishable_...` / `anon` key, because Row Level Security blocks anon access).
+3. Ensure `frontend/.env.local` has `VITE_USE_MOCKS=false`.
+4. Start Flask + Vite directly against the cloud database:
+   ```bash
+   just dev-cloud
+   ```
+
+### Vercel Deployment Environment Variables
+When deploying to Vercel, configure these in **Project Settings → Environment Variables** (never commit secrets to Git):
+- `SUPABASE_URL` — your Supabase Cloud Project URL
+- `SUPABASE_KEY` & `SUPABASE_SERVICE_ROLE_KEY` — your Supabase Cloud **Secret** (`sb_secret_...` / `service_role`) key
+- `SECRET_KEY` — a strong random string (`openssl rand -hex 32`)
+- `VITE_USE_MOCKS` — `false` for Production (optional `true` for Preview deployments)
 
 ---
 
@@ -147,10 +185,12 @@ Local database migrations live in `supabase/migrations/` and test seed data live
 
 | Command | Description | When to use |
 | :--- | :--- | :--- |
-| `just dev` | Starts local Supabase, Flask backend, and Vite frontend concurrently. | Every day when developing. |
+| `just dev` | Starts local Docker Supabase, Flask backend, and Vite frontend concurrently (uses `.env`). | Every day when developing locally with Docker. |
+| `just dev-cloud` | Starts Flask backend and Vite frontend directly against Supabase Cloud (uses `.env.cloud`, skips Docker). | When testing against the shared cloud database without Docker. |
 | `just setup` | Copies `.env.example` $\rightarrow$ `.env`, runs `npm install`, runs `uv sync`, exports `requirements.txt`, and initializes Supabase. | Runs automatically in Dev Container; run manually after `git pull` if dependencies change. |
-| `just start-db` | Starts local Supabase Docker containers only. | When you only need the database running. |
-| `just reset-db` | Resets local database, runs all migration files from scratch, and loads `seed.sql`. (Alias: `just db-reset`) | When database migrations change, or to reset state to a clean slate. |
+| `just start-db` | Starts local Supabase Docker containers only. | When you only need the local database running. |
+| `just reset-db` | Resets local database, runs all migration files from scratch, and loads `seed.sql`. (Alias: `just db-reset`) | When database migrations change, or to reset local state to a clean slate. |
+| `just push-db` | Pushes all local migrations to the linked Supabase Cloud project (`supabase db push --remote`). (Alias: `just db-push`) | After pulling or creating new migrations to update the cloud database. |
 | `just lint` | Runs Ruff on Python and ESLint + Prettier check on React/TypeScript. | Before committing code. |
 | `just format` | Auto-formats code with Ruff (Python) and Prettier (TypeScript/React). | To fix formatting automatically. |
 | `just export-reqs` | Exports pinned `requirements.txt` from `uv` for Vercel deployment. | After adding backend packages via `uv add`. |
