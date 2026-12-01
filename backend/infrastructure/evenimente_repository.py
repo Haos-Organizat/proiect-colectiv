@@ -32,6 +32,8 @@ class EvenimentRepository:
         }
         if eveniment.poza is not None:
             row["image_url"] = eveniment.poza
+        if eveniment.pret is not None:
+            row["price"] = eveniment.pret
         return row
 
     def get_by_id(self, event_id: int) -> Eveniment | None:
@@ -85,6 +87,7 @@ class EvenimentRepository:
             creator_id=row.get("organizer_id"),
             status=row.get("status", "activ"),
             poza=row.get("image_url"),
+            pret=float(row["price"]) if row.get("price") is not None else None,
         )
 
     def add_inscriere(self, inscriere: dict[str, Any]) -> None:
@@ -131,4 +134,16 @@ class EvenimentRepository:
         if eveniment.id is None:
             eveniment.id = len(self._local_storage) + 1
         self._local_storage.append(eveniment)
+        return eveniment
+
+    def update(self, eveniment: Eveniment) -> Eveniment:
+        if self.supabase is not None and eveniment.id is not None:
+            self.supabase.table(self.TABLE).update(self.to_row(eveniment)).eq(
+                "id", eveniment.id
+            ).execute()
+            return eveniment
+        for i, ev in enumerate(self._local_storage):
+            if ev.id == eveniment.id:
+                self._local_storage[i] = eveniment
+                break
         return eveniment

@@ -68,4 +68,13 @@ class EvenimentValidator:
             except (ValueError, TypeError):
                 errors["data_ora"] = "Formatul datei și orei este invalid."
 
+        if "pret" in data and data.get("pret") is not None:
+            raw_pret = data.get("pret")
+            if (
+                isinstance(raw_pret, bool)
+                or not isinstance(raw_pret, int | float)
+                or raw_pret < 0
+            ):
+                errors["pret"] = "Prețul trebuie să fie un număr mai mare sau egal cu 0."
+
         return errors

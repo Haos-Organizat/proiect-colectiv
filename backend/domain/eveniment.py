@@ -15,12 +15,14 @@ class Eveniment:
     creator_id: int | None
     status: str = "activ"
     poza: str | None = None
+    pret: float | None = None
 
     @property
     def locuri(self) -> int:
         return self.numar_locuri
 
     def to_dict(self) -> dict[str, Any]:
+        pret_val = float(self.pret) if self.pret is not None else 0.0
         return {
             "id": self.id,
             "titlu": self.titlu,
@@ -31,6 +33,8 @@ class Eveniment:
             "locuri": self.numar_locuri,
             "numar_locuri": self.numar_locuri,
             "poza": self.poza,
+            "pret": pret_val,
+            "price": {"amount": round(pret_val * 100), "currency": "RON"},
             "organizatie_id": self.organizatie_id,
             "creator_id": self.creator_id,
             "status": self.status,

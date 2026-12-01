@@ -66,6 +66,7 @@ from backend.server.routes.auth import auth_bp
 from backend.server.routes.cereri_organizator import cereri_organizator_bp
 from backend.server.routes.evenimente import evenimente_bp
 from backend.server.routes.organizer import organizer_bp
+from backend.server.routes.organizer_edit import organizer_edit_bp
 from backend.server.routes.utilizatori import utilizatori_bp
 
 app.register_blueprint(auth_bp)
@@ -73,6 +74,7 @@ app.register_blueprint(evenimente_bp)
 app.register_blueprint(cereri_organizator_bp)
 app.register_blueprint(utilizatori_bp)
 app.register_blueprint(organizer_bp)
+app.register_blueprint(organizer_edit_bp)
 
 
 @app.route("/api/health", methods=["GET"])

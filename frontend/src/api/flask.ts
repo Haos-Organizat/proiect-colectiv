@@ -175,6 +175,7 @@ export interface CreateEventInput {
   city: string;
   capacity: number;
   imageUrl: string;
+  price?: { amount: number; currency: 'RON' };
 }
 
 export const flaskEvents = {
@@ -200,6 +201,7 @@ export const flaskEvents = {
         data_ora: input.startsAt,
         loc: `${input.venue}, ${input.city}`,
         numar_locuri: input.capacity,
+        pret: input.price ? input.price.amount / 100 : 0,
         ...(input.imageUrl && !input.imageUrl.startsWith('data:') ? { poza: input.imageUrl } : {}),
       },
     })
@@ -213,6 +215,7 @@ export const flaskEvents = {
           loc: 'venue',
           numar_locuri: 'capacity',
           locuri: 'capacity',
+          pret: 'price',
         }),
       ),
   /** POST /api/evenimente/<id>/anulare. 403 unless creator or admin; 409 if past or already cancelled. */
