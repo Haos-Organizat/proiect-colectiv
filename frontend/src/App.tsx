@@ -55,6 +55,9 @@ const EditEventPage = lazy(() =>
 const ParticipantsPage = lazy(() =>
   import('@/pages/organizer/ParticipantsPage').then((m) => ({ default: m.ParticipantsPage })),
 );
+const StatsPage = lazy(() =>
+  import('@/pages/organizer/StatsPage').then((m) => ({ default: m.StatsPage })),
+);
 
 function Layout() {
   return (
@@ -170,6 +173,14 @@ const router = createBrowserRouter([
         element: (
           <RequireAuth role="organizer">
             <ParticipantsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: '/organizer/statistici',
+        element: (
+          <RequireAuth role="organizer">
+            <StatsPage />
           </RequireAuth>
         ),
       },

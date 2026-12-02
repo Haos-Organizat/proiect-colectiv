@@ -31,6 +31,9 @@
   --success: #1e7a46;
   --success-foreground: #ffffff;
   --scrollbar-thumb: #b3a796;
+  /* Attendance chart (KAN-63): validated with the dataviz palette checker on --card. */
+  --chart-registered: #a8330b;
+  --chart-present: #ff5b22;
   --scrollbar-thumb-hover: #8c8174;
   color-scheme: light;
 }
@@ -62,6 +65,8 @@
   --success: #4fd18b;
   --success-foreground: #0b0a09;
   --scrollbar-thumb: #4a4137;
+  --chart-registered: #b03d12;
+  --chart-present: #ee6430;
   --scrollbar-thumb-hover: #6e6458;
   color-scheme: dark;
 }
@@ -113,6 +118,8 @@
   --color-destructive-hover: var(--destructive-hover);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
+  --color-chart-registered: var(--chart-registered);
+  --color-chart-present: var(--chart-present);
 }
 
 @theme {

@@ -131,3 +131,66 @@ def test_api_me_tickets_cere_autentificare_si_returneaza_doar_biletele_proprii(
     body = res.get_json()
     assert [t["id"] for t in body] == ["1"]
     assert body[0]["holderName"] == "Ana Test"
+
+
+# --- KAN-49 (#35) Renunțare la înscriere ----------------------------------------------
+
+
+def test_renuntare_anuleaza_biletul_si_il_marcheaza_invalid() -> None:
+    repo = _repo(_row(1, 3))
+
+    result = TicketService(repo).renunta(3, 1, "Ana Org")
+
+    assert result["code"] == 200
+    assert result["ticket"]["status"] == "cancelled"
+    assert repo.get_by_id(1)["status"] == "anulata"
+    assert repo.get_by_id(1)["cancelled_at"]
+
+
+def test_renuntare_doar_proprietarul_poate_renunta() -> None:
+    repo = _repo(_row(1, 3))
+
+    result = TicketService(repo).renunta(4, 1)
+
+    assert result["code"] == 404
+    assert repo.get_by_id(1)["status"] == "activa"
+
+
+def test_renuntare_refuzata_pentru_bilet_folosit() -> None:
+    repo = _repo(_row(1, 3, status="folosita"))
+
+    result = TicketService(repo).renunta(3, 1)
+
+    assert result["code"] == 409
+    assert "folosit" in result["error"]
+
+
+def test_renuntare_refuzata_pentru_eveniment_trecut() -> None:
+    repo = _repo(_row(1, 3, start=PAST))
+
+    result = TicketService(repo).renunta(3, 1)
+
+    assert result["code"] == 409
+    assert repo.get_by_id(1)["status"] == "activa"
+
+
+def test_renuntare_refuzata_a_doua_oara() -> None:
+    repo = _repo(_row(1, 3))
+    service = TicketService(repo)
+
+    assert service.renunta(3, 1)["code"] == 200
+    assert service.renunta(3, 1)["code"] == 409
+
+
+def test_renuntare_refuzata_pentru_eveniment_anulat() -> None:
+    repo = _repo(_row(1, 3, event_status="anulat"))
+
+    assert TicketService(repo).renunta(3, 1)["code"] == 409
+
+
+def test_renuntare_cere_autentificare() -> None:
+    client = api_index.app.test_client()
+
+    res = client.post("/api/me/tickets/1/renuntare")
+
+    assert res.status_code == 401

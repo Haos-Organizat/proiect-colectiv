@@ -1,6 +1,11 @@
-import { CalendarBlank, MapPin } from '@phosphor-icons/react';
+import { CalendarBlank, MapPin, XCircle } from '@phosphor-icons/react';
 import { QRCodeSVG } from 'qrcode.react';
+import { useState } from 'react';
+import { ApiError } from '@/api/client';
+import { ticketsApi } from '@/api/endpoints';
+import { FormAlert } from '@/components/PageState';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { Ticket } from '@/types/api';
@@ -8,7 +13,7 @@ import type { Ticket } from '@/types/api';
 const STATUS_LABEL: Record<Ticket['status'], string> = {
   valid: 'Valid',
   used: 'Checked in',
-  cancelled: 'Cancelled',
+  cancelled: 'Înscriere anulată',
 };
 
 /**
@@ -16,9 +21,24 @@ const STATUS_LABEL: Record<Ticket['status'], string> = {
  * scanners read it (brand_guidelines.md, section 8). `reveal` plays the one-time
  * ticket-in animation used right after a purchase.
  */
-export function TicketCard({ ticket, reveal = false }: { ticket: Ticket; reveal?: boolean }) {
+export function TicketCard({
+  ticket,
+  reveal = false,
+  onCancelled,
+}: {
+  ticket: Ticket;
+  reveal?: boolean;
+  /** Called with the updated ticket after the holder cancels; omit to hide the action. */
+  onCancelled?: (ticket: Ticket) => void;
+}) {
   const eventCancelled = ticket.event.status === 'cancelled';
   const place = [ticket.event.venue, ticket.event.city].filter(Boolean).join(', ');
+  // Same rules as the backend: only an unused ticket for an event that has not started.
+  const canCancel =
+    Boolean(onCancelled) &&
+    ticket.status === 'valid' &&
+    !eventCancelled &&
+    new Date(ticket.event.startsAt) > new Date();
 
   return (
     <article
@@ -81,7 +101,83 @@ export function TicketCard({ ticket, reveal = false }: { ticket: Ticket; reveal?
             <dd className="font-mono font-medium">{formatDateTime(ticket.purchasedAt)}</dd>
           </div>
         </dl>
+        {canCancel && onCancelled && (
+          <CancelRegistration ticket={ticket} onCancelled={onCancelled} />
+        )}
       </div>
     </article>
+  );
+}
+
+/** KAN-49 (#35): "Renunță la înscriere", with an explicit confirmation step. */
+function CancelRegistration({
+  ticket,
+  onCancelled,
+}: {
+  ticket: Ticket;
+  onCancelled: (ticket: Ticket) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const titleId = `cancel-registration-${ticket.id}`;
+
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onCancelled(await ticketsApi.cancel(ticket.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Nu s-a putut anula înscrierea.');
+      setBusy(false);
+    }
+  };
+
+  if (!confirming) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="w-full text-destructive hover:text-destructive"
+        onClick={() => setConfirming(true)}
+      >
+        <XCircle /> Renunță la înscriere
+      </Button>
+    );
+  }
+
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby={titleId}
+      className="grid w-full gap-3 border-t border-border pt-4"
+    >
+      <p id={titleId} className="type-h4">
+        Renunți la înscriere?
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Locul tău la „{ticket.event.title}” devine liber pentru altcineva, iar biletul nu va mai fi
+        valid la intrare. Nu poți anula această acțiune.
+      </p>
+      {error && <FormAlert>{error}</FormAlert>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="destructive" size="sm" onClick={confirm} disabled={busy}>
+          {busy ? 'Se anulează' : 'Da, renunț'}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setConfirming(false);
+            setError(null);
+          }}
+        >
+          Nu, păstrez biletul
+        </Button>
+      </div>
+    </div>
   );
 }

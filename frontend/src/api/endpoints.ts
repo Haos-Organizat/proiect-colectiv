@@ -5,6 +5,7 @@ import type {
   EventSummary,
   Order,
   OrganizerEvent,
+  OrganizerStats,
   Ticket,
   User,
   UserRole,
@@ -57,6 +58,9 @@ export const ordersApi = {
 export const ticketsApi = {
   mine: () => request<Ticket[]>('/me/tickets'),
   get: (id: string) => request<Ticket>(`/me/tickets/${encodeURIComponent(id)}`),
+  /** KAN-49 (#35): cancel the registration; the seat frees up and the ticket stops being valid. */
+  cancel: (id: string) =>
+    request<Ticket>(`/me/tickets/${encodeURIComponent(id)}/renuntare`, { method: 'POST' }),
 };
 
 export interface EventPayload {
@@ -110,4 +114,6 @@ export const organizerApi = {
   },
   participants: (id: string) =>
     request<Participant[]>(`/organizer/events/${encodeURIComponent(id)}/participants`),
+  /** KAN-63 (#45): attendance for the organizer's events (all events for an admin). */
+  stats: () => request<OrganizerStats>('/organizer/statistici'),
 };

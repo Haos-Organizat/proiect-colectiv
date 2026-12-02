@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle, Envelope } from '@phosphor-icons/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ticketsApi } from '@/api/endpoints';
 import { ErrorState } from '@/components/PageState';
@@ -29,9 +29,11 @@ export function TicketsPage() {
   const upcoming = tickets.data?.filter((t) => new Date(t.event.startsAt) > now) ?? [];
   const past = (tickets.data?.filter((t) => new Date(t.event.startsAt) <= now) ?? []).reverse();
   // Full tickets with QR on top: the order just placed, or the one picked with ?ticket=<id>.
-  const featured: Ticket[] = justBought
-    ? justBought.tickets
-    : (tickets.data?.filter((t) => t.id === selectedId) ?? []);
+  // Prefer the fetched copies, so a cancellation shows up without leaving the page.
+  const featuredIds = new Set(justBought ? justBought.tickets.map((t) => t.id) : [selectedId]);
+  const featured: Ticket[] =
+    tickets.data?.filter((t) => featuredIds.has(t.id)) ?? justBought?.tickets ?? [];
+  const [cancelledTitle, setCancelledTitle] = useState<string | null>(null);
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-10 md:px-8 md:py-16">
@@ -60,11 +62,28 @@ export function TicketsPage() {
         </div>
       )}
 
+      {cancelledTitle && (
+        <p
+          role="status"
+          className="mb-8 flex items-center gap-2 rounded-[16px] border-[1.5px] border-border bg-card p-5 font-semibold motion-safe:animate-fade-in"
+        >
+          <CheckCircle weight="bold" aria-hidden className="size-5 shrink-0 text-success" />
+          Ai renunțat la înscrierea la „{cancelledTitle}”. Locul tău este acum liber.
+        </p>
+      )}
+
       {featured.length > 0 && (
         <ul className="mb-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {featured.map((t) => (
             <li key={t.id}>
-              <TicketCard ticket={t} reveal={Boolean(justBought)} />
+              <TicketCard
+                ticket={t}
+                reveal={Boolean(justBought)}
+                onCancelled={(updated) => {
+                  setCancelledTitle(updated.event.title);
+                  tickets.retry();
+                }}
+              />
             </li>
           ))}
         </ul>
