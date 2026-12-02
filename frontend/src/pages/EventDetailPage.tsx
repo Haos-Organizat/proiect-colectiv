@@ -12,7 +12,7 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { eventsApi, ordersApi, organizerApi, ticketsApi } from '@/api/endpoints';
 import { ErrorState, FormAlert } from '@/components/PageState';
@@ -415,7 +415,6 @@ function CancelEventSection({
 
 function PurchaseCard({ event }: { event: EventDetailView }) {
   const { user } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
   const [matchedTicket, setMatchedTicket] = useState<UserTicket | null>(null);
@@ -471,7 +470,8 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
     setServerError(null);
     try {
       const order = await ordersApi.create({ eventId: event.id, quantity });
-      navigate(`/account/tickets?order=${order.id}`, { state: { order } });
+      // Stay on the event: the card switches to "You're registered" with a link to the ticket.
+      setMatchedTicket(order.tickets[0] ?? null);
     } catch (err) {
       if (err instanceof ApiError && err.fields.quantity) {
         setError('quantity', { message: err.fields.quantity }, { shouldFocus: true });

@@ -10,7 +10,7 @@ import type {
   UserRole,
 } from '@/types/api';
 import { request, USE_MOCKS } from './client';
-import { flaskAuth, flaskEvents, type RegisterInput } from './flask';
+import { flaskAuth, flaskEvents, flaskOrders, type RegisterInput } from './flask';
 
 /*
  * Every backend call the frontend makes. docs/api-contract.md describes each one.
@@ -51,7 +51,7 @@ export const eventsApi = {
 
 export const ordersApi = {
   create: (body: { eventId: string; quantity: number }) =>
-    request<Order>('/orders', { method: 'POST', body }),
+    USE_MOCKS ? request<Order>('/orders', { method: 'POST', body }) : flaskOrders.create(body),
 };
 
 export const ticketsApi = {
