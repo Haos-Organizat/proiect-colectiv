@@ -72,7 +72,13 @@ export interface Ticket {
   status: TicketStatus;
   holderName: string;
   purchasedAt: string;
-  event: Pick<EventSummary, 'id' | 'slug' | 'title' | 'startsAt' | 'venue' | 'city' | 'imageUrl'>;
+  event: Pick<
+    EventSummary,
+    'id' | 'slug' | 'title' | 'startsAt' | 'venue' | 'city' | 'imageUrl'
+  > & {
+    /** "cancelled" when the organizer cancelled the event. */
+    status?: EventStatus;
+  };
 }
 
 export interface Order {

@@ -1,10 +1,12 @@
 import { ArrowRight, CheckCircle, Envelope } from '@phosphor-icons/react';
+import { useEffect } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ticketsApi } from '@/api/endpoints';
 import { ErrorState } from '@/components/PageState';
 import { SkeletonGroup, TicketCardSkeleton } from '@/components/Skeletons';
 import { Seo } from '@/components/Seo';
 import { TicketCard } from '@/components/TicketCard';
+import { TicketRow } from '@/components/TicketRow';
 import { Button } from '@/components/ui/button';
 import { useFetch } from '@/hooks/useFetch';
 import { formatPrice } from '@/lib/format';
@@ -15,11 +17,21 @@ export function TicketsPage() {
   const location = useLocation();
   const order = (location.state as { order?: Order } | null)?.order;
   const justBought = params.get('order') && order?.id === params.get('order') ? order : undefined;
+  const selectedId = params.get('ticket');
   const tickets = useFetch(() => ticketsApi.mine(), 'mine');
 
-  const newIds = new Set(justBought?.tickets.map((t) => t.id));
-  const upcoming = tickets.data?.filter((t) => new Date(t.event.startsAt) > new Date()) ?? [];
-  const past = tickets.data?.filter((t) => new Date(t.event.startsAt) <= new Date()) ?? [];
+  // "View ticket" on a row (or on an event page) lands here with ?ticket=<id>.
+  useEffect(() => {
+    if (selectedId) window.scrollTo({ top: 0 });
+  }, [selectedId]);
+
+  const now = new Date();
+  const upcoming = tickets.data?.filter((t) => new Date(t.event.startsAt) > now) ?? [];
+  const past = (tickets.data?.filter((t) => new Date(t.event.startsAt) <= now) ?? []).reverse();
+  // Full tickets with QR on top: the order just placed, or the one picked with ?ticket=<id>.
+  const featured: Ticket[] = justBought
+    ? justBought.tickets
+    : (tickets.data?.filter((t) => t.id === selectedId) ?? []);
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-10 md:px-8 md:py-16">
@@ -48,6 +60,16 @@ export function TicketsPage() {
         </div>
       )}
 
+      {featured.length > 0 && (
+        <ul className="mb-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {featured.map((t) => (
+            <li key={t.id}>
+              <TicketCard ticket={t} reveal={Boolean(justBought)} />
+            </li>
+          ))}
+        </ul>
+      )}
+
       {tickets.status === 'error' && <ErrorState error={tickets.error} onRetry={tickets.retry} />}
       {tickets.status === 'loading' && (
         <SkeletonGroup label="Loading tickets" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -61,37 +83,37 @@ export function TicketsPage() {
         <div className="grid justify-items-start gap-4 rounded-[16px] border border-border bg-card p-6">
           <p className="type-h3">No tickets yet.</p>
           <p className="text-muted-foreground">
-            When you buy a ticket it shows up here with its QR code.
+            When you register for an event it shows up here, with its QR code.
           </p>
           <Button asChild>
-            <Link to="/events">
+            <Link to="/">
               Find an event <ArrowRight />
             </Link>
           </Button>
         </div>
       )}
 
-      {upcoming.length > 0 && <TicketGrid tickets={upcoming} newIds={newIds} />}
-      {past.length > 0 && (
-        <section className="mt-14" aria-labelledby="past-title">
-          <h2 id="past-title" className="type-h3 mb-6">
-            Past events
-          </h2>
-          <TicketGrid tickets={past} newIds={newIds} />
-        </section>
+      {upcoming.length > 0 && (
+        <TicketSection id="upcoming-title" title="Viitoare" tickets={upcoming} />
       )}
+      {past.length > 0 && <TicketSection id="past-title" title="Trecute" tickets={past} />}
     </div>
   );
 }
 
-function TicketGrid({ tickets, newIds }: { tickets: Ticket[]; newIds: Set<string> }) {
+function TicketSection({ id, title, tickets }: { id: string; title: string; tickets: Ticket[] }) {
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {tickets.map((t) => (
-        <li key={t.id}>
-          <TicketCard ticket={t} reveal={newIds.has(t.id)} />
-        </li>
-      ))}
-    </ul>
+    <section className="mb-12" aria-labelledby={id}>
+      <h2 id={id} className="type-h3 mb-6">
+        {title}
+      </h2>
+      <ul className="grid gap-4">
+        {tickets.map((t) => (
+          <li key={t.id}>
+            <TicketRow ticket={t} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

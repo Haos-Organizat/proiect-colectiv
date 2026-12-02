@@ -17,6 +17,9 @@ const STATUS_LABEL: Record<Ticket['status'], string> = {
  * ticket-in animation used right after a purchase.
  */
 export function TicketCard({ ticket, reveal = false }: { ticket: Ticket; reveal?: boolean }) {
+  const eventCancelled = ticket.event.status === 'cancelled';
+  const place = [ticket.event.venue, ticket.event.city].filter(Boolean).join(', ');
+
   return (
     <article
       className={cn(
@@ -27,9 +30,13 @@ export function TicketCard({ ticket, reveal = false }: { ticket: Ticket; reveal?
       <header className="grid gap-2 p-5">
         <div className="flex items-start justify-between gap-3">
           <h3 className="type-h4">{ticket.event.title}</h3>
-          <Badge variant={ticket.status === 'valid' ? 'success' : 'muted'}>
-            {STATUS_LABEL[ticket.status]}
-          </Badge>
+          {eventCancelled ? (
+            <Badge variant="solid">Eveniment anulat</Badge>
+          ) : (
+            <Badge variant={ticket.status === 'valid' ? 'success' : 'muted'}>
+              {STATUS_LABEL[ticket.status]}
+            </Badge>
+          )}
         </div>
         <p className="flex items-center gap-1.5 font-mono text-sm font-medium text-primary-text">
           <CalendarBlank aria-hidden className="size-4" />
@@ -37,7 +44,7 @@ export function TicketCard({ ticket, reveal = false }: { ticket: Ticket; reveal?
         </p>
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <MapPin aria-hidden className="size-4" />
-          {ticket.event.venue}, {ticket.event.city}
+          {place}
         </p>
       </header>
 
@@ -49,7 +56,10 @@ export function TicketCard({ ticket, reveal = false }: { ticket: Ticket; reveal?
 
       <div className="grid justify-items-center gap-3 p-5">
         <div
-          className={cn('rounded-[10px] bg-white p-3', ticket.status !== 'valid' && 'opacity-40')}
+          className={cn(
+            'rounded-[10px] bg-white p-3',
+            (eventCancelled || ticket.status !== 'valid') && 'opacity-40',
+          )}
         >
           <QRCodeSVG
             value={ticket.qrPayload}

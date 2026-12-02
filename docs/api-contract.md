@@ -17,7 +17,8 @@ A working reference already exists: `frontend/src/api/mock/server.ts` implements
 | `POST /api/evenimente` (create event, organizer) | ✅ | connected |
 | `GET /api/events`, `GET /api/events/:slug` | ❌ | shows "not available on the server yet" |
 | `POST /api/orders` | ❌ | same |
-| `GET /api/me/tickets`, `GET /api/me/tickets/:id` | ❌ | same |
+| `GET /api/me/tickets`| ✅ | connected|
+| `GET /api/me/tickets/:id` | ❌ | same |
 | `GET /api/organizer/events`, `GET/PATCH /api/organizer/events/:id` | ❌ | same |
 | `POST /api/organizer/uploads` | ❌ | photo upload fails; the photo is optional |
 
@@ -96,7 +97,7 @@ EventDetail   EventSummary + { description, organizer: { id, name }, capacity, m
 OrganizerEvent EventDetail + { status: "draft" | "published" | "cancelled", ticketsSold, revenue: Money }
 
 Ticket        { id, code, qrPayload, status: "valid" | "used" | "cancelled", holderName, purchasedAt,
-                event: { id, slug, title, startsAt, venue, city, imageUrl } }
+                event: { id, slug, title, startsAt, venue, city, imageUrl } } status?: "published" | "cancelled"
 Order         { id, eventId, quantity, total: Money, tickets: Ticket[], emailedTo }
 ```
 
@@ -213,6 +214,7 @@ The backend must, **in one database transaction**:
 My tickets page.
 - All tickets of the logged-in user, any status, past events included (the frontend splits upcoming and past).
 - Sorted by `event.startsAt` ascending.
+- Each ticket's `event.status` is `cancelled` when the event was cancelled. Only the logged-in user's own tickets are returned. **401** when logged out.
 - **200** `Ticket[]`
 
 #### `GET /api/me/tickets/:id` (auth)
