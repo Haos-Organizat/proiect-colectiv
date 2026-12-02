@@ -354,6 +354,10 @@ const routes: [string, RegExp, Handler][] = [
       return db.tickets
         .filter((t) => t.ownerId === user.id)
         .map(publicTicket)
+        .map((t) => ({
+          ...t,
+          event: { ...t.event, status: db.events.find((e) => e.id === t.event.id)?.status },
+        }))
         .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
     },
   ],
