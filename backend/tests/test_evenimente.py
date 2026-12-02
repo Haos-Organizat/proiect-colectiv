@@ -914,3 +914,121 @@ def test_api_organizer_events_counts_only_activa_tickets_and_no_delete_route(
 
     # Ruta DELETE nu există pentru evenimente (405 deoarece ruta există doar pentru GET/PATCH/PUT)
     assert client.delete("/api/organizer/events/1").status_code in (404, 405)
+
+
+# --- KAN-43 (#29) Înscrieri la evenimente, KAN-46 (#32) Codul unic al unui bilet ---
+
+
+def test_inscriere_emite_bilet_si_scade_locurile() -> None:
+    repo = _repo(_eveniment(_viitor()))
+    service = EvenimentService(repo)
+
+    result = service.inscrie(1, user_id=2)
+
+    assert result["code"] == 201
+    bilet = result["bilet"]
+    assert bilet["cod"].startswith("UC-")
+    assert bilet["status"] == "activa"
+    assert bilet["eveniment"]["id"] == 1
+
+    detalii = EvenimentService(repo).get_eveniment_by_id(1, user_id=2)["eveniment"]
+    assert detalii["locuri_ramase"] == 49
+    assert detalii["este_inscris"] is True
+    assert detalii["bilet_id"] == bilet["id"]
+
+
+def test_inscriere_dubla_este_refuzata() -> None:
+    repo = _repo(_eveniment(_viitor()))
+    service = EvenimentService(repo)
+
+    assert service.inscrie(1, user_id=2)["code"] == 201
+    result = service.inscrie(1, user_id=2)
+
+    assert result["code"] == 409
+    assert "deja înscris" in result["error"]
+
+
+def test_inscriere_refuzata_cand_locurile_sunt_epuizate() -> None:
+    ev = _eveniment(_viitor())
+    ev.numar_locuri = 1
+    repo = _repo(ev)
+    service = EvenimentService(repo)
+
+    assert service.inscrie(1, user_id=2)["code"] == 201
+    result = service.inscrie(1, user_id=3)
+
+    assert result == {"error": "Locuri epuizate.", "code": 409}
+
+
+def test_inscriere_refuzata_la_eveniment_trecut_anulat_sau_inexistent() -> None:
+    repo = _repo(_eveniment(_trecut()), _eveniment(_viitor(), status="anulat"))
+    service = EvenimentService(repo)
+
+    assert service.inscrie(1, user_id=2)["code"] == 409
+    assert service.inscrie(2, user_id=2)["code"] == 409
+    assert service.inscrie(999, user_id=2)["code"] == 404
+    assert service.inscrie("abc", user_id=2)["code"] == 404
+    assert repo.get_inscrieri_by_eveniment(1) == []
+    assert repo.get_inscrieri_by_eveniment(2) == []
+
+
+def test_inscriere_reincearca_daca_codul_exista_deja() -> None:
+    repo = _repo(_eveniment(_viitor()))
+    service = EvenimentService(repo)
+    coduri = iter(["UC-AAAA-AAAA-AAAA", "UC-AAAA-AAAA-AAAA", "UC-BBBB-BBBB-BBBB"])
+
+    assert service.inscrie(1, user_id=2, genereaza_cod=lambda: next(coduri))["code"] == 201
+    result = service.inscrie(1, user_id=3, genereaza_cod=lambda: next(coduri))
+
+    assert result["code"] == 201
+    assert result["bilet"]["cod"] == "UC-BBBB-BBBB-BBBB"
+
+
+def test_repository_inscriere_apeleaza_functia_sql() -> None:
+    from backend.infrastructure.evenimente_repository import EvenimentRepository
+
+    apeluri: list[tuple[str, dict[str, Any]]] = []
+
+    class FakeResponse:
+        def __init__(self) -> None:
+            self.data = {"rezultat": "inscris", "bilet": {"id": 7, "code": "UC-X"}}
+
+        def execute(self) -> "FakeResponse":
+            return self
+
+    class FakeSupabase:
+        def rpc(self, nume: str, params: dict[str, Any]) -> FakeResponse:
+            apeluri.append((nume, params))
+            return FakeResponse()
+
+    repo = EvenimentRepository(FakeSupabase())
+    result = repo.inscrie(4, 2, "UC-X")
+
+    assert result["rezultat"] == "inscris"
+    assert apeluri == [("inscrie_la_eveniment", {"p_user_id": 2, "p_event_id": 4, "p_cod": "UC-X"})]
+
+
+def test_api_inscriere(monkeypatch: Any) -> None:
+    repo = _repo(_eveniment(_viitor()))
+    client = _client_cu_utilizatori(monkeypatch, repo)
+
+    # Neautentificat -> 401
+    assert client.post("/api/evenimente/1/inscriere").status_code == 401
+
+    # Autentificat -> 201 cu biletul
+    _login(client, "student@ubbcluj.ro")
+    res = client.post("/api/evenimente/1/inscriere")
+    assert res.status_code == 201
+    bilet = res.get_json()
+    assert bilet["cod"].startswith("UC-")
+    assert bilet["email"] == "student@ubbcluj.ro"
+    assert bilet["titular"] == "Test Participant"
+
+    # Pagina evenimentului arată că e înscris
+    detalii = client.get("/api/evenimente/1").get_json()
+    assert detalii["este_inscris"] is True
+    assert detalii["bilet_id"] == bilet["id"]
+
+    # A doua oară -> 409; inexistent -> 404
+    assert client.post("/api/evenimente/1/inscriere").status_code == 409
+    assert client.post("/api/evenimente/999/inscriere").status_code == 404
