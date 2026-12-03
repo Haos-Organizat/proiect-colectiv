@@ -1,0 +1,13 @@
+# Exclude local tooling, docs, and non-runtime directories from Vercel uploads
+.agents/
+.claude/
+.devcontainer/
+.github/
+design/
+docs/
+supabase/
+backend/tests/
+backend/.venv/
+frontend/node_modules/
+.env
+.env.*

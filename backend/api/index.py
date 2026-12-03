@@ -23,6 +23,7 @@ app = Flask(__name__)
 # Configurări pentru sesiune și securitate cookie (cerință KAN-31)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("VERCEL") == "1"
 app.secret_key = os.environ.get("SECRET_KEY", "cheie-secreta-de-dezvoltare")
 
 # Inițializare Flask-Login
