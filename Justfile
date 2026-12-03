@@ -62,3 +62,7 @@ lint:
 format:
     cd backend && uv run ruff format .
     @if [ -f frontend/package.json ]; then cd frontend && npm run format; fi
+
+# Send a manual test email to verify local SMTP settings in .env
+test-email recipient:
+    uv run --project backend python backend/scripts/test_email.py {{recipient}}
