@@ -1,5 +1,6 @@
 import {
   ArrowSquareOut,
+  ChartBar,
   CheckCircle,
   PencilSimple,
   Plus,
@@ -51,11 +52,18 @@ export function OrganizerDashboardPage() {
           <h1 className="type-h1">Your events.</h1>
         </div>
         {events.status === 'success' && events.data.length > 0 && (
-          <Button asChild>
-            <Link to="/organizer/events/new">
-              <Plus /> Create event
-            </Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <Link to="/organizer/statistici">
+                <ChartBar /> Statistici
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link to="/organizer/events/new">
+                <Plus /> Create event
+              </Link>
+            </Button>
+          </div>
         )}
       </div>
 

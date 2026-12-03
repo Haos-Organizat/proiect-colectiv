@@ -371,8 +371,76 @@ const routes: [string, RegExp, Handler][] = [
       return publicTicket(ticket);
     },
   ],
+  [
+    'POST',
+    /^\/me\/tickets\/([^/]+)\/renuntare$/,
+    ({ params }) => {
+      // Same rules as renunta_la_inscriere in the database (KAN-49, #35).
+      const user = currentUser();
+      const ticket = db.tickets.find((t) => t.id === params[0] && t.ownerId === user.id);
+      if (!ticket) fail(404, 'not_found', 'Biletul nu a fost găsit.');
+      if (ticket.status === 'used') {
+        fail(409, 'conflict', 'Biletul a fost deja folosit la intrare, nu mai poți renunța.');
+      }
+      if (ticket.status === 'cancelled') {
+        fail(409, 'conflict', 'Ai renunțat deja la această înscriere.');
+      }
+      if (new Date(ticket.event.startsAt) <= new Date()) {
+        fail(409, 'conflict', 'Nu poți renunța la un eveniment care a început sau s-a terminat.');
+      }
+      ticket.status = 'cancelled';
+      const event = db.events.find((e) => e.id === ticket.event.id);
+      if (event) {
+        event.ticketsLeft += 1;
+        event.ticketsSold -= 1;
+      }
+      return publicTicket(ticket);
+    },
+  ],
 
   // Organizer
+  [
+    'GET',
+    /^\/organizer\/statistici$/,
+    () => {
+      // Seed events have no door scans, so "present" is 0 until a ticket is marked used.
+      const user = requireOrganizer();
+      const now = new Date();
+      const events = db.events
+        .filter(
+          (e) => (user.role === 'admin' || e.organizer.id === user.id) && e.status !== 'cancelled',
+        )
+        .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+        .map((e) => {
+          const hasTakenPlace = new Date(e.startsAt) <= now;
+          const present = hasTakenPlace
+            ? db.tickets.filter((t) => t.event.id === e.id && t.status === 'used').length
+            : 0;
+          return {
+            id: e.id,
+            title: e.title,
+            startsAt: e.startsAt,
+            capacity: e.capacity,
+            registered: e.ticketsSold,
+            present,
+            hasTakenPlace,
+            attendanceRate: hasTakenPlace && e.ticketsSold > 0 ? present / e.ticketsSold : null,
+          };
+        });
+      const rates = events.flatMap((e) => (e.attendanceRate === null ? [] : [e.attendanceRate]));
+      return {
+        totals: {
+          events: events.length,
+          registered: events.reduce((n, e) => n + e.registered, 0),
+          present: events.reduce((n, e) => n + e.present, 0),
+          averageAttendanceRate: rates.length
+            ? rates.reduce((a, b) => a + b, 0) / rates.length
+            : null,
+        },
+        events,
+      };
+    },
+  ],
   [
     'GET',
     /^\/organizer\/events$/,

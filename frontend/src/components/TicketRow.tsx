@@ -9,7 +9,7 @@ import type { Ticket } from '@/types/api';
 const STATUS_LABEL: Record<Ticket['status'], string> = {
   valid: 'Valid',
   used: 'Checked in',
-  cancelled: 'Cancelled',
+  cancelled: 'Înscriere anulată',
 };
 
 /** One line of "My tickets": title, date, venue and a link to the full ticket with its QR. */

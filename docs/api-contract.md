@@ -18,6 +18,8 @@ A working reference already exists: `frontend/src/api/mock/server.ts` implements
 | `GET /api/events`, `GET /api/events/:slug` | ❌ | shows "not available on the server yet" |
 | `POST /api/orders` | ❌ | same |
 | `GET /api/me/tickets`| ✅ | connected|
+| `POST /api/me/tickets/:id/renuntare` (cancel registration, KAN-49) | ✅ | connected: "Renunță la înscriere" on the ticket, with confirmation |
+| `GET /api/organizer/statistici` (attendance stats, KAN-63) | ✅ | connected: Organizer > Statistici |
 | `GET /api/me/tickets/:id` | ❌ | same |
 | `GET /api/organizer/events`, `GET/PATCH /api/organizer/events/:id` | ❌ | same |
 | `POST /api/organizer/uploads` | ❌ | photo upload fails; the photo is optional |
@@ -310,3 +312,27 @@ Gaps to close before the remaining endpoints can work:
 - `events` has no `slug` (the event page URL uses one) and no `max_per_order`.
 - `tickets` needs a signed QR payload column (for example `qr_secret`) next to `code`.
 - `ticketsLeft` = `capacity` minus the event's tickets, and `revenue` = sum of the event's order totals; compute them, do not store them twice.
+
+## 6. Registration cancellation and attendance stats
+
+#### `POST /api/me/tickets/:id/renuntare` (auth)
+Cancels the logged-in user's registration (KAN-49, #35). Runs `renunta_la_inscriere` in one transaction: the ticket becomes `anulata` (kept for history, `cancelled_at` set), the seat frees up because registration only counts `activa` tickets, and door check-in must accept only `activa`, so the ticket is no longer valid.
+- **200** the updated `Ticket` (`status: "cancelled"`).
+- **404** the ticket does not exist or belongs to someone else (not 403, so it does not leak).
+- **409** the ticket was already used, the registration was already cancelled, the event was cancelled, or the event has started.
+
+#### `GET /api/organizer/statistici` (organizer)
+Attendance for the organizer's events (KAN-63, #45); an admin gets every organizer's events.
+```json
+{
+  "totals": { "events": 4, "registered": 16, "present": 9, "averageAttendanceRate": 0.8182 },
+  "events": [
+    { "id": "3", "title": "Hackathon", "startsAt": "2026-11-23T01:15:00+00:00", "capacity": 60,
+      "registered": 11, "present": 9, "hasTakenPlace": true, "attendanceRate": 0.8182 }
+  ]
+}
+```
+- `registered`: tickets `activa`, `folosita` or `utilizata`; cancelled registrations (`anulata`) are not counted.
+- `present`: tickets `folosita` / `utilizata` (scanned at the door). There is no check-in endpoint yet, so until one exists this is 0 unless set in the database.
+- `attendanceRate` (0 to 1) only for events that have started and have registrations; `null` otherwise. `averageAttendanceRate` is the mean of the per-event rates.
+- Cancelled events are excluded.

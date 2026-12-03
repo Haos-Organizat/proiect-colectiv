@@ -108,3 +108,30 @@ export interface ApiErrorBody {
     fields?: Record<string, string>;
   };
 }
+
+/** One event in GET /api/organizer/statistici (KAN-63, #45). */
+export interface EventAttendance {
+  id: string;
+  title: string;
+  startsAt: string;
+  capacity: number;
+  /** Valid or used tickets; cancelled registrations are not counted. */
+  registered: number;
+  /** Tickets scanned at the door. Always 0 before the event takes place. */
+  present: number;
+  hasTakenPlace: boolean;
+  /** present / registered (0 to 1), or null for upcoming events and events without registrations. */
+  attendanceRate: number | null;
+}
+
+/** Attendance statistics for an organizer's events (an admin gets every organizer's). */
+export interface OrganizerStats {
+  totals: {
+    events: number;
+    registered: number;
+    present: number;
+    /** Mean of the per-event rates, or null when no event has a rate yet. */
+    averageAttendanceRate: number | null;
+  };
+  events: EventAttendance[];
+}
