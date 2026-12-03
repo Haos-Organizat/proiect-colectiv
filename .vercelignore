@@ -6,6 +6,7 @@
 design/
 docs/
 supabase/
+backend/scripts/
 backend/tests/
 backend/.venv/
 frontend/node_modules/

@@ -78,30 +78,39 @@ If running directly on your host machine without containers:
 ## Project Structure & Architecture
 
 ```text
-├── .agents/skills/      # AI agent skills for Codex, Copilot, Antigravity
-├── .claude/skills/      # AI agent skills for Claude Code
-├── .devcontainer/       # VS Code Dev Container setup (Dockerfile & settings)
+├── .agents/skills/        # AI agent skills for Codex, Copilot, Antigravity
+├── .claude/skills/        # AI agent skills for Claude Code
+├── .devcontainer/         # VS Code Dev Container setup (Dockerfile & settings)
+├── api/
+│   └── index.py           # Vercel serverless entrypoint (re-exports backend/api/index.py)
 ├── backend/
 │   ├── api/
-│   │   └── index.py     # Flask entrypoint (handles /api/* locally & on Vercel)
-│   ├── pyproject.toml   # Python package definitions managed by uv
-│   ├── requirements.txt # Pinned export for Vercel deployments
-│   └── uv.lock          # Reproducible lockfile
+│   │   └── index.py       # Main Flask app & blueprint registration
+│   ├── domain/            # Domain entities (User, Eveniment, Bilet)
+│   ├── application/       # Use-case services & validators (auth, evenimente, tickets, etc.)
+│   ├── infrastructure/    # Repositories (Supabase) & reusable services (email_service.py)
+│   ├── server/routes/     # Flask blueprints (/api/*)
+│   ├── scripts/           # Manual CLI utilities (test_email.py)
+│   ├── tests/             # Pytest unit & integration tests
+│   ├── pyproject.toml     # Python package definitions managed by uv
+│   ├── requirements.txt   # Pinned production-only export
+│   └── uv.lock            # Reproducible lockfile
 ├── frontend/
 │   ├── src/
-│   │   ├── api/         # Frontend API calls & service integrations
-│   │   ├── components/  # Reusable UI components
-│   │   ├── hooks/       # Custom React hooks
-│   │   ├── pages/       # Page views / screens
-│   │   ├── types/       # TypeScript types & interfaces
-│   │   ├── assets/      # Static assets (images, logos)
-│   │   ├── App.tsx      # Main application component
-│   │   └── main.tsx     # React DOM entrypoint
+│   │   ├── api/           # Frontend API calls, Flask adapters & mock server
+│   │   ├── components/    # Reusable UI components
+│   │   ├── hooks/         # Custom React hooks
+│   │   ├── pages/         # Page views / screens
+│   │   ├── types/         # TypeScript types & Zod schemas
+│   │   ├── assets/        # Static assets (images, logos)
+│   │   ├── App.tsx        # Main application component
+│   │   └── main.tsx       # React DOM entrypoint
 │   ├── package.json
-│   └── vite.config.ts   # Configured with /api proxy to Flask backend
-├── supabase/            # Supabase local config & database migrations
-├── Justfile             # Project task runner recipes
-└── vercel.json          # Production deployment routing & serverless build config
+│   └── vite.config.ts     # Configured with /api proxy to Flask backend
+├── supabase/              # Supabase local config & SQL database migrations
+├── requirements.txt       # Root production-only Python export for Vercel
+├── Justfile               # Project task runner recipes
+└── vercel.json            # Production deployment routing & serverless build config
 ```
 
 ---
@@ -109,7 +118,7 @@ If running directly on your host machine without containers:
 ## API Communication (Zero CORS)
 
 - **Local Development**: Vite proxies any frontend request starting with `/api` directly to `http://localhost:5000` (Flask).
-- **Production (Vercel)**: `vercel.json` rewrites `/api/(.*)` directly to `backend/api/index.py` as a serverless function.
+- **Production (Vercel)**: `vercel.json` rewrites `/api/(.*)` directly to `api/index.py` (which re-exports `backend/api/index.py`) as a serverless function.
 - **Frontend Code**: Always fetch from relative URLs without hardcoding host or port:
   ```ts
   const res = await fetch('/api/health');
@@ -166,6 +175,54 @@ When deploying to Vercel, configure these in **Project Settings → Environment 
 - `SUPABASE_KEY` & `SUPABASE_SERVICE_ROLE_KEY` — your Supabase Cloud **Secret** (`sb_secret_...` / `service_role`) key
 - `SECRET_KEY` — a strong random string (`openssl rand -hex 32`)
 - `VITE_USE_MOCKS` — `false` for Production (optional `true` for Preview deployments)
+- `SMTP_HOST` (`smtp.gmail.com`), `SMTP_PORT` (`587`), `SMTP_USER`, `SMTP_PASS` (Google App Password), `SMTP_FROM_NAME` (`UniConnect`), `SMTP_FROM_EMAIL` (optional)
+
+---
+
+## Email Service (Gmail SMTP)
+
+The backend provides a reusable, decoupled SMTP email service in `backend/infrastructure/email_service.py` using Python's standard library (`smtplib`, `email.message.EmailMessage`, `ssl`) over STARTTLS on port `587` — zero external email SDKs required.
+
+### Environment Variables
+Configured in `.env` / `.env.cloud` (gitignored; templates in `.env.example` / `.env.cloud.example`):
+
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `SMTP_HOST` | No | `smtp.gmail.com` | SMTP server hostname |
+| `SMTP_PORT` | No | `587` | STARTTLS port |
+| `SMTP_USER` | **Yes** | — | Dedicated project Gmail address |
+| `SMTP_PASS` | **Yes** | — | 16-character Google App Password (no spaces; requires 2-Step Verification on the Gmail account) |
+| `SMTP_FROM_NAME` | No | `UniConnect` | Display name in the `From` header |
+| `SMTP_FROM_EMAIL` | No | `SMTP_USER` | Sender email address |
+
+### Usage Example
+```python
+from backend.infrastructure.email_service import EmailError, send_email
+
+try:
+    send_email(
+        to=user.email,
+        subject="Confirm your UniConnect registration",
+        html=(
+            f"<p>Hi {user.first_name},</p>"
+            f"<p>Confirm your account here: <a href='{verify_url}'>Verify email</a></p>"
+        ),
+        text=f"Hi {user.first_name}, confirm your account here: {verify_url}",
+    )
+except EmailError as exc:
+    # Subclasses: EmailConfigError, EmailValidationError, EmailDeliveryError
+    # Handle or log failure according to the caller's policy (SMTP_PASS is never exposed)
+    ...
+```
+
+### Testing Live Email Delivery Locally
+1. Fill in `SMTP_USER` (project Gmail address) and `SMTP_PASS` (16-character Google App Password, not your regular Gmail password) in `.env` (or `.env.cloud`).
+2. Run:
+   ```bash
+   just test-email your-email@example.com
+   # Or with .env.cloud:
+   uv run --project backend python backend/scripts/test_email.py your-email@example.com --env-file .env.cloud
+   ```
 
 ---
 
@@ -194,3 +251,4 @@ When deploying to Vercel, configure these in **Project Settings → Environment 
 | `just lint` | Runs Ruff on Python and ESLint + Prettier check on React/TypeScript. | Before committing code. |
 | `just format` | Auto-formats code with Ruff (Python) and Prettier (TypeScript/React). | To fix formatting automatically. |
 | `just export-reqs` | Exports pinned `requirements.txt` from `uv` for Vercel deployment. | After adding backend packages via `uv add`. |
+| `just test-email <email>` | Sends a manual test email using SMTP settings from `.env`. | After configuring Gmail SMTP credentials locally. |
