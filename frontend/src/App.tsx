@@ -41,6 +41,9 @@ const AdminRequestsPage = lazy(() =>
 const AdminUsersPage = lazy(() =>
   import('@/pages/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })),
 );
+const CalendarPage = lazy(() =>
+  import('@/pages/CalendarPage').then((m) => ({ default: m.CalendarPage })),
+);
 const OrganizerDashboardPage = lazy(() =>
   import('@/pages/organizer/OrganizerDashboardPage').then((m) => ({
     default: m.OrganizerDashboardPage,
@@ -126,6 +129,7 @@ const router = createBrowserRouter([
       { path: '/', element: <HomePage /> },
       { path: '/events', element: <EventsPage /> },
       { path: '/events/:slug', element: <EventDetailPage /> },
+      { path: '/calendar', element: <CalendarPage /> },
       { path: '/login', element: <LoginPage /> },
       { path: '/register', element: <RegisterPage /> },
       {

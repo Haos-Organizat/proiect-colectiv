@@ -50,7 +50,7 @@ class UserRepository:
                 status=u.get("status", "activ"),
             )
         return None
-
+ 
     def save(self, user: User) -> User:
         user_data: dict[str, Any] = {
             "email": user.email,
