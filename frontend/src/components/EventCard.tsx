@@ -9,9 +9,9 @@ export function EventCard({ event }: { event: EventSummary }) {
   return (
     <Link
       to={`/events/${event.slug}`}
-      className="group grid overflow-hidden rounded-[16px] border border-border bg-card text-card-foreground transition-colors duration-150 hover:border-foreground"
+      className="group flex flex-col overflow-hidden rounded-[16px] border border-border bg-card text-card-foreground transition-colors duration-150 hover:border-foreground"
     >
-      <div className="relative aspect-video overflow-hidden bg-muted">
+      <div className="relative aspect-video shrink-0 overflow-hidden bg-muted">
         <img
           src={event.imageUrl}
           alt=""
@@ -26,15 +26,19 @@ export function EventCard({ event }: { event: EventSummary }) {
           </Badge>
         )}
       </div>
-      <div className="grid gap-2 p-4">
+      <div className="flex flex-1 flex-col gap-2 p-4">
         <p className="type-label text-primary-text">{formatDateTime(event.startsAt)}</p>
-        <h3 className="type-h4 group-hover:underline">{event.title}</h3>
-        <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+        <h3 className="type-h4 line-clamp-2 break-words group-hover:underline">{event.title}</h3>
+        <div className=" mt-auto flex items-center justify-between gap-3 pt-1 text-sm text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1.5">
             <MapPin aria-hidden className="size-[18px] shrink-0" />
-            <span className="truncate">{event.venue}</span>
+            <span className="truncate" title={event.venue}>
+              {event.venue}
+            </span>
           </span>
-          <span className="font-mono font-medium text-foreground">{formatPrice(event.price)}</span>
+          <span className="shrink-0 font-mono font-medium whitespace-nowrap text-foreground">
+            {formatPrice(event.price)}
+          </span>
         </div>
       </div>
     </Link>
