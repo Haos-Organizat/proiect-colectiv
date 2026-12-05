@@ -1,5 +1,4 @@
 import { ArrowRight, CalendarBlank, MapPin } from '@phosphor-icons/react';
-import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDateTime } from '@/lib/format';
@@ -12,8 +11,14 @@ const STATUS_LABEL: Record<Ticket['status'], string> = {
   cancelled: 'Înscriere anulată',
 };
 
-/** One line of "My tickets": title, date, venue and a link to the full ticket with its QR. */
-export function TicketRow({ ticket }: { ticket: Ticket }) {
+/** One line of "My tickets": title, date, venue and a button that opens the full ticket. */
+export function TicketRow({
+  ticket,
+  onView,
+}: {
+  ticket: Ticket;
+  onView: (ticket: Ticket) => void;
+}) {
   const { event } = ticket;
   const eventCancelled = event.status === 'cancelled';
   const place = [event.venue, event.city].filter(Boolean).join(', ');
@@ -42,13 +47,14 @@ export function TicketRow({ ticket }: { ticket: Ticket }) {
           </p>
         )}
       </div>
-      <Button variant="outline" asChild>
-        <Link
-          to={`/account/tickets?ticket=${encodeURIComponent(ticket.id)}`}
-          aria-label={`View ticket for ${event.title}`}
-        >
-          View ticket <ArrowRight />
-        </Link>
+      <Button
+        type="button"
+        variant="outline"
+        aria-haspopup="dialog"
+        aria-label={`Vezi biletul pentru ${event.title}`}
+        onClick={() => onView(ticket)}
+      >
+        Vezi biletul <ArrowRight />
       </Button>
     </article>
   );
