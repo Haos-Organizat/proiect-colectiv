@@ -46,6 +46,7 @@ export function SiteHeader() {
 
   const links = [
     { to: '/events', label: 'Events' },
+    { to: '/calendar', label: 'Calendar' },
     ...(user
       ? [
           { to: '/account/tickets', label: 'My tickets' },
