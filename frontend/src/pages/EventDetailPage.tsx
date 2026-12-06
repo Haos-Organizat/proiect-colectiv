@@ -15,6 +15,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { eventsApi, ordersApi, organizerApi, ticketsApi } from '@/api/endpoints';
+import { FavoriteButton } from '@/components/FavoriteButton';
 import { ErrorState, FormAlert } from '@/components/PageState';
 import { Seo } from '@/components/Seo';
 import { EventDetailSkeleton } from '@/components/Skeletons';
@@ -22,6 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel, Input } from '@/components/ui/field';
 import { useAuth } from '@/hooks/useAuth';
+import { useFavorites } from '@/hooks/useFavorites';
 import { useFetch } from '@/hooks/useFetch';
 import {
   CATEGORY_LABELS,
@@ -112,7 +114,7 @@ interface RawEventResponse {
   inscrieri?: FlaskInscriere[];
 }
 
-export interface EventDetailView extends EventDetail {
+export interface EventDetailView extends Omit<EventDetail, 'status'> {
   status: EventStatus | 'activ' | 'anulat' | 'inactiv';
   isRegistered: boolean;
   userTicketId: string | null;
@@ -208,8 +210,11 @@ function formatLocation(venue: string, city: string): string {
 export function EventDetailPage() {
   const { slug = '' } = useParams();
   const { user } = useAuth();
+  const { actionError, actionErrorEventId, clearActionError } = useFavorites();
   const event = useFetch(() => eventsApi.get(slug) as Promise<RawEventResponse>, slug);
   const [cancelledId, setCancelledId] = useState<string | null>(null);
+
+  useEffect(() => () => clearActionError(), [clearActionError]);
 
   if (event.status === 'loading') return <EventDetailSkeleton />;
   if (event.status === 'error') {
@@ -240,6 +245,21 @@ export function EventDetailPage() {
     e.endsAt && e.endsAt !== e.startsAt
       ? `${formatTime(e.startsAt)} to ${formatTime(e.endsAt)}`
       : formatTime(e.startsAt);
+  const favoriteSummary = {
+    id: e.id,
+    slug: e.slug,
+    title: e.title,
+    category: e.category,
+    startsAt: e.startsAt,
+    endsAt: e.endsAt,
+    venue: e.venue,
+    city: e.city,
+    imageUrl: e.imageUrl,
+    price: e.price,
+    ticketsLeft: e.ticketsLeft,
+    status: isCancelled ? ('cancelled' as const) : ('published' as const),
+  };
+  const favoriteError = actionErrorEventId === e.id ? actionError : null;
 
   return (
     <article>
@@ -265,6 +285,10 @@ export function EventDetailPage() {
             </p>
             <h1 className="type-h1">{e.title}</h1>
             <p className="text-muted-foreground">by {e.organizer.name}</p>
+            <div className="grid justify-items-start gap-3 pt-2">
+              <FavoriteButton event={favoriteSummary} variant="button" />
+              {favoriteError && <FormAlert>{favoriteError}</FormAlert>}
+            </div>
           </div>
           <img
             src={e.imageUrl}
