@@ -573,7 +573,6 @@ def test_list_evenimente_filtru_perioada_azi_saptamana_luna_oricand() -> None:
     saptamana = service.list_evenimente(perioada="săptămâna asta", now=ref_wednesday)
     assert isinstance(saptamana, list)
     assert [e["titlu"] for e in saptamana] == [
-        "Luni săptămâna asta",
         "Azi seara",
         "Joi devreme (UTC)",
         "Duminică săptămâna asta",
@@ -582,9 +581,6 @@ def test_list_evenimente_filtru_perioada_azi_saptamana_luna_oricand() -> None:
     luna = service.list_evenimente(perioada="luna asta", now=ref_wednesday)
     assert isinstance(luna, list)
     assert [e["titlu"] for e in luna] == [
-        "Început de lună",
-        "Duminica trecută",
-        "Luni săptămâna asta",
         "Azi seara",
         "Joi devreme (UTC)",
         "Duminică săptămâna asta",
@@ -594,7 +590,7 @@ def test_list_evenimente_filtru_perioada_azi_saptamana_luna_oricand() -> None:
 
     oricand = service.list_evenimente(perioada="oricând", now=ref_wednesday)
     assert isinstance(oricand, list)
-    assert len(oricand) == 11
+    assert len(oricand) == 7
 
 
 def test_list_evenimente_saptamana_asta_pe_duminica_si_luni() -> None:
@@ -615,11 +611,11 @@ def test_list_evenimente_saptamana_asta_pe_duminica_si_luni() -> None:
     assert isinstance(res_mon, list)
     assert [e["titlu"] for e in res_mon] == ["Luni", "Duminică"]
 
-    # Pe duminică: săptămâna este tot Luni 9 nov -> Duminică 15 nov
+    # Pe duminică la 21:00: ambele evenimente din săptămână au trecut deja
     on_sunday = datetime(2026, 11, 15, 21, 0, tzinfo=bucharest_tz)
     res_sun = service.list_evenimente(perioada="week", now=on_sunday)
     assert isinstance(res_sun, list)
-    assert [e["titlu"] for e in res_sun] == ["Luni", "Duminică"]
+    assert res_sun == []
 
 
 def test_list_evenimente_filtre_combinate_categorie_perioada_cautare_si_paginare() -> None:
@@ -669,7 +665,7 @@ def test_list_evenimente_filtre_combinate_categorie_perioada_cautare_si_paginare
 
 def test_api_events_filtre_categorie_perioada_si_cautare(monkeypatch: Any) -> None:
     now_local = datetime.now().astimezone()
-    today_iso = now_local.replace(hour=18, minute=0, second=0, microsecond=0).isoformat()
+    today_iso = (now_local + timedelta(hours=1)).isoformat()
     next_year_iso = (now_local + timedelta(days=400)).isoformat()
 
     repo = _repo(
@@ -1032,3 +1028,98 @@ def test_api_inscriere(monkeypatch: Any) -> None:
     # A doua oară -> 409; inexistent -> 404
     assert client.post("/api/evenimente/1/inscriere").status_code == 409
     assert client.post("/api/evenimente/999/inscriere").status_code == 404
+
+
+# ---------- KAN-61 (#43) Evenimentele trecute nu apar în listă ----------
+
+
+def test_list_evenimente_exclude_evenimentele_trecute_cu_si_fara_ora_final() -> None:
+    from datetime import timezone
+
+    bucharest_tz = timezone(timedelta(hours=2))
+    ref_now = datetime(2026, 11, 11, 15, 0, tzinfo=bucharest_tz)
+
+    # 1. Fără oră de final, început în trecut -> dispare din listă
+    ev_trecut_fara_final = _ev_cu_detalii(
+        "Trecut fără final", "IT", "2026-11-11T14:00:00+02:00"
+    )
+    # 2. Cu oră de final deja trecută -> dispare din listă
+    ev_trecut_cu_final = _ev_cu_detalii(
+        "Trecut cu final", "IT", "2026-11-11T10:00:00+02:00"
+    )
+    ev_trecut_cu_final.data_sfarsit = "2026-11-11T14:30:00+02:00"
+
+    # 3. Început deja (14:00), dar se termină mai târziu (17:00) -> încă activ, apare în listă!
+    ev_in_desfasurare = _ev_cu_detalii(
+        "În desfășurare", "IT", "2026-11-11T14:00:00+02:00"
+    )
+    ev_in_desfasurare.data_sfarsit = "2026-11-11T17:00:00+02:00"
+
+    # 4. Viitor fără oră de final -> apare în listă
+    ev_viitor = _ev_cu_detalii("Viitor", "IT", "2026-11-11T18:00:00+02:00")
+
+    repo = _repo(ev_trecut_fara_final, ev_trecut_cu_final, ev_in_desfasurare, ev_viitor)
+    service = EvenimentService(repo)
+
+    rezultat = service.list_evenimente(now=ref_now)
+    assert isinstance(rezultat, list)
+    assert [e["titlu"] for e in rezultat] == ["În desfășurare", "Viitor"]
+
+
+def test_list_evenimente_trecute_excluse_cu_filtre_cautare_si_paginare() -> None:
+    from datetime import timezone
+
+    bucharest_tz = timezone(timedelta(hours=2))
+    ref_now = datetime(2026, 11, 11, 15, 0, tzinfo=bucharest_tz)
+
+    repo = _repo(
+        _ev_cu_detalii("Hackathon Dimineață", "IT", "2026-11-11T09:00:00+02:00", loc="FSEGA"),
+        _ev_cu_detalii("Hackathon Seară", "IT", "2026-11-11T19:00:00+02:00", loc="FSEGA"),
+        _ev_cu_detalii("Hackathon Mâine", "IT", "2026-11-12T10:00:00+02:00", loc="FSEGA"),
+    )
+    service = EvenimentService(repo)
+
+    paged = service.list_evenimente(
+        categorie="IT", perioada="week", query="hackathon", page=1, per_page=1, now=ref_now
+    )
+    assert isinstance(paged, dict)
+    assert paged["total"] == 2
+    assert paged["total_pages"] == 2
+    assert [e["titlu"] for e in paged["items"]] == ["Hackathon Seară"]
+
+
+def test_detalii_eveniment_trecut_raman_accesibile_si_organizator_si_bilete_le_pastreaza(
+    monkeypatch: Any,
+) -> None:
+    ev_trecut = _eveniment(_trecut(), creator_id=3)
+    ev_viitor = _eveniment(_viitor(), creator_id=3)
+    repo = _repo(ev_trecut, ev_viitor)
+    repo.add_inscriere(
+        {
+            "id": 1,
+            "user_id": 2,
+            "event_id": 1,
+            "code": "UC-PAST-1234",
+            "status": "activa",
+            "purchased_at": _trecut(),
+        }
+    )
+
+    client = _client_cu_utilizatori(monkeypatch, repo)
+    monkeypatch.setattr(
+        "backend.server.routes.organizer.EvenimentRepository", lambda _db=None: repo
+    )
+
+    # 1. Lista publică exclude evenimentul trecut
+    lista_publica = client.get("/api/evenimente").get_json()
+    assert [e["id"] for e in lista_publica] == [2]
+
+    # 2. Pagina de detalii a evenimentului trecut rămâne accesibilă și marchează este_trecut=True
+    detalii = client.get("/api/evenimente/1")
+    assert detalii.status_code == 200
+    assert detalii.get_json()["este_trecut"] is True
+
+    # 3. Lista evenimentelor organizatorului (#18) afișează în continuare și evenimentul trecut
+    _login(client, "org@ubbcluj.ro")
+    org_events = client.get("/api/organizer/events").get_json()
+    assert sorted(int(e["id"]) for e in org_events) == [1, 2]
