@@ -93,7 +93,7 @@ INCERCARI_COD = 5
 # Rezultatul funcției `inscrie_la_eveniment` -> (mesaj, cod HTTP).
 INSCRIERE_ERORI: dict[str, tuple[str, int]] = {
     "negasit": ("Evenimentul nu a fost găsit.", 404),
-    "este_organizator": ("You're the organizer of this event.", 403),
+    "este_organizator": ("Ești organizatorul acestui eveniment.", 403),
     "anulat": ("Evenimentul a fost anulat. Înscrierile nu mai sunt posibile.", 409),
     "trecut": ("Evenimentul a avut deja loc. Înscrierile s-au închis.", 409),
     "deja_inscris": ("Ești deja înscris la acest eveniment.", 409),

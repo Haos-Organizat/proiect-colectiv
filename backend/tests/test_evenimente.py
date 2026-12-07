@@ -1047,7 +1047,7 @@ def test_inscriere_organizator_refuzata_la_propriul_eveniment_dar_permisa_la_alt
     # Creatorul (user_id=3) nu se poate înscrie la evenimentul 1 și nu se creează bilet
     own = service.inscrie(1, user_id=3)
     assert own["code"] == 403
-    assert own["error"] == "You're the organizer of this event."
+    assert own["error"] == "Ești organizatorul acestui eveniment."
     assert repo.get_inscrieri_by_eveniment(1) == []
 
     # Același organizator se poate înscrie la evenimentul 2 (creat de user_id=4)
@@ -1070,7 +1070,7 @@ def test_api_inscriere_organizator_propriul_eveniment_si_alt_eveniment(
     _login(client, "org@ubbcluj.ro")
     res_own = client.post("/api/evenimente/1/inscriere")
     assert res_own.status_code == 403
-    assert res_own.get_json()["error"] == "You're the organizer of this event."
+    assert res_own.get_json()["error"] == "Ești organizatorul acestui eveniment."
     assert repo.get_inscrieri_by_eveniment(1) == []
 
     # Același organizator se poate înscrie la evenimentul altui organizator (id=2)

@@ -524,7 +524,7 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
   if (isOwnEvent) {
     return (
       <div className={shell}>
-        <p className="type-h3">You're the organizer of this event.</p>
+        <p className="type-h3">Ești organizatorul acestui eveniment.</p>
         <p className="text-muted-foreground">
           You cannot register for your own event so attendance counts only real participants.
         </p>
