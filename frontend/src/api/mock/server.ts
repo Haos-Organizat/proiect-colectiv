@@ -533,6 +533,9 @@ const routes: [string, RegExp, Handler][] = [
     /^\/organizer\/events\/([^/]+)\/scan$/,
     ({ params, body }) => {
       const event = ownEvent(params[0]);
+      if (event.status === 'cancelled') {
+        fail(409, 'event_cancelled', 'This event has been cancelled. Ticket scanning is disabled.');
+      }
       const input = body as { code?: string; qrPayload?: string };
       const rawCode = (input.code ?? input.qrPayload ?? '').trim();
       if (!rawCode) {

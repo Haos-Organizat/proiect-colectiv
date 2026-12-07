@@ -159,6 +159,14 @@ class TicketRepository:
         """Atomic conditional-UPDATE fallback when scaneaza_bilet RPC is not yet migrated."""
         normalized = code.strip().upper()
         checked_in, total_registered = self._supabase_event_counts(event_id)
+        ev_resp = self.supabase.table("events").select("status").eq("id", int(event_id)).execute()
+        ev_rows = getattr(ev_resp, "data", None) or []
+        if ev_rows and str(ev_rows[0].get("status", "")).strip().lower() in ("anulat", "cancelled"):
+            return {
+                "rezultat": "eveniment_anulat",
+                "checked_in": checked_in,
+                "total_registered": total_registered,
+            }
         if not normalized:
             return {
                 "rezultat": "invalid",
@@ -280,6 +288,16 @@ class TicketRepository:
         with self._scan_lock:
             normalized = code.strip().upper()
             checked_in, total_registered = self._local_event_counts(event_id)
+            local_ev = self._local_events.get(int(event_id))
+            if local_ev and str(local_ev.get("status", "")).strip().lower() in (
+                "anulat",
+                "cancelled",
+            ):
+                return {
+                    "rezultat": "eveniment_anulat",
+                    "checked_in": checked_in,
+                    "total_registered": total_registered,
+                }
             if not normalized:
                 return {
                     "rezultat": "invalid",

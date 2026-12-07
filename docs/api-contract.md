@@ -315,7 +315,7 @@ Door check-in by QR code or manual ticket code (KAN-60 / #42). Runs atomically (
   - `cancelled`: participant cancelled their registration.
   - `wrong_event`: code belongs to a different event.
   - `invalid`: code does not exist.
-- **401** logged out, **403** not the event creator or an admin, **404** unknown event, **422** empty code (`fields.code`).
+- **401** logged out, **403** not the event creator or an admin, **404** unknown event, **409** `event_cancelled` if the event was cancelled, **422** empty code (`fields.code`).
 
 #### `POST /api/organizer/uploads`
 Cover photo picker in the event form. `multipart/form-data` with one field `file`.

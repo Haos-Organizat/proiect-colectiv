@@ -186,7 +186,9 @@ export function ScanTicketsPage() {
     return () => clearAutoReturn();
   }, [clearAutoReturn]);
 
-  const eventReady = summary.status === 'success';
+  const isEventCancelled =
+    summary.status === 'success' && summary.data.event.status === 'cancelled';
+  const eventReady = summary.status === 'success' && !isEventCancelled;
 
   useEffect(() => {
     if (!eventReady || !cameraEnabled) {
@@ -350,147 +352,179 @@ export function ScanTicketsPage() {
             </div>
           </header>
 
-          {/* Attendance counter */}
-          <section
-            aria-label="Attendance progress"
-            className="grid gap-3 rounded-[16px] border border-border bg-card p-5"
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="type-label text-muted-foreground">Checked in</p>
-              <p className="font-mono text-sm text-muted-foreground">{pct}%</p>
-            </div>
-            <p className="font-display text-3xl font-black md:text-4xl">
-              <span className="font-mono">{checkedIn}</span> of{' '}
-              <span className="font-mono">{totalRegistered}</span>
-            </p>
-            <div
-              role="progressbar"
-              aria-label={`${checkedIn} of ${totalRegistered} participants checked in`}
-              aria-valuenow={pct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="h-2 overflow-hidden rounded-full bg-muted"
+          {isEventCancelled ? (
+            <section
+              role="alert"
+              className="grid justify-items-start gap-4 rounded-[16px] border-2 border-destructive bg-card p-6"
             >
-              <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
-            </div>
-          </section>
-
-          <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-start">
-            {/* Camera + scan result panel */}
-            <section className="grid gap-4 rounded-[16px] border border-border bg-card p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="type-h3 flex items-center gap-2">
-                  <QrCode aria-hidden className="size-6" /> QR scanner
-                </h2>
-                <Button type="button" variant="outline" size="sm" onClick={handleToggleCamera}>
-                  {cameraEnabled && cameraStatus === 'active' ? (
-                    <>
-                      <CameraSlash /> Stop camera
-                    </>
-                  ) : (
-                    <>
-                      <Camera /> Start camera
-                    </>
-                  )}
-                </Button>
-              </div>
-
-              {result && <ScanResultBanner result={result} onNext={resumeScanning} />}
-
-              {requestError && <FormAlert>{requestError}</FormAlert>}
-
-              <div
-                className={cn(
-                  'relative aspect-[4/3] w-full overflow-hidden rounded-[12px] border border-border bg-secondary text-secondary-foreground',
-                  result && 'hidden',
-                )}
-              >
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  aria-label="Camera preview for scanning ticket QR codes"
-                  className={cn('size-full object-cover', cameraStatus !== 'active' && 'hidden')}
+              <div className="flex items-start gap-3">
+                <XCircle
+                  weight="bold"
+                  aria-hidden
+                  className="mt-0.5 size-8 shrink-0 text-destructive"
                 />
-                <canvas ref={canvasRef} className="hidden" aria-hidden />
-
-                {cameraStatus === 'active' && (
-                  <div
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 grid place-items-center p-6"
-                  >
-                    <div className="size-52 max-h-full max-w-full rounded-[12px] border-2 border-primary" />
-                  </div>
-                )}
-
-                {cameraStatus !== 'active' && (
-                  <div className="grid size-full place-items-center p-6 text-center">
-                    <div className="grid justify-items-center gap-3">
-                      <CameraSlash aria-hidden className="size-10 opacity-75" />
-                      <p className="max-w-[36ch] text-sm">
-                        {cameraStatus === 'starting' && 'Starting camera...'}
-                        {cameraStatus === 'stopped' &&
-                          'Camera is paused. Start the camera or enter a ticket code manually.'}
-                        {cameraStatus === 'unavailable' &&
-                          (cameraMessage ?? 'Camera unavailable. Enter the ticket code manually.')}
-                      </p>
-                      {cameraStatus === 'unavailable' && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleToggleCamera}
-                        >
-                          <Camera /> Retry camera
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                )}
+                <div className="grid gap-1">
+                  <h2 className="type-h3 text-destructive">Event cancelled</h2>
+                  <p className="text-muted-foreground">
+                    This event has been cancelled. Tickets can no longer be scanned at the entrance.
+                  </p>
+                </div>
               </div>
-
-              <p className="text-sm text-muted-foreground">
-                Point the camera at the participant's QR code. After each scan, the scanner resets
-                automatically for the next person.
-              </p>
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/organizer">
+                  <ArrowLeft /> Back to events
+                </Link>
+              </Button>
             </section>
-
-            {/* Manual code entry form */}
-            <section className="grid gap-4 rounded-[16px] border border-border bg-card p-5">
-              <div className="grid gap-1">
-                <h2 className="type-h3">Manual check-in</h2>
-                <p className="text-sm text-muted-foreground">
-                  If the camera cannot read the QR code, type the code printed beneath it.
-                </p>
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  void handleSubmit((values) => submitCode(values.code, true))(e);
-                }}
-                noValidate
-                className="grid gap-4"
+          ) : (
+            <>
+              {/* Attendance counter */}
+              <section
+                aria-label="Attendance progress"
+                className="grid gap-3 rounded-[16px] border border-border bg-card p-5"
               >
-                <Field error={errors.code?.message} hint>
-                  <FieldLabel>Ticket code</FieldLabel>
-                  <Input
-                    type="text"
-                    placeholder="UC-7F3K-2Q9M-XH4P"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono uppercase"
-                    {...register('code')}
-                  />
-                  <FieldHint>Case-insensitive, for example UC-7F3K-2Q9M-XH4P.</FieldHint>
-                  <FieldError />
-                </Field>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="type-label text-muted-foreground">Checked in</p>
+                  <p className="font-mono text-sm text-muted-foreground">{pct}%</p>
+                </div>
+                <p className="font-display text-3xl font-black md:text-4xl">
+                  <span className="font-mono">{checkedIn}</span> of{' '}
+                  <span className="font-mono">{totalRegistered}</span>
+                </p>
+                <div
+                  role="progressbar"
+                  aria-label={`${checkedIn} of ${totalRegistered} participants checked in`}
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-2 overflow-hidden rounded-full bg-muted"
+                >
+                  <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
+                </div>
+              </section>
 
-                <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
-                  {submitting ? 'Checking...' : 'Check ticket'}
-                </Button>
-              </form>
-            </section>
-          </div>
+              <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-start">
+                {/* Camera + scan result panel */}
+                <section className="grid gap-4 rounded-[16px] border border-border bg-card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="type-h3 flex items-center gap-2">
+                      <QrCode aria-hidden className="size-6" /> QR scanner
+                    </h2>
+                    <Button type="button" variant="outline" size="sm" onClick={handleToggleCamera}>
+                      {cameraEnabled && cameraStatus === 'active' ? (
+                        <>
+                          <CameraSlash /> Stop camera
+                        </>
+                      ) : (
+                        <>
+                          <Camera /> Start camera
+                        </>
+                      )}
+                    </Button>
+                  </div>
+
+                  {result && <ScanResultBanner result={result} onNext={resumeScanning} />}
+
+                  {requestError && <FormAlert>{requestError}</FormAlert>}
+
+                  <div
+                    className={cn(
+                      'relative aspect-[4/3] w-full overflow-hidden rounded-[12px] border border-border bg-secondary text-secondary-foreground',
+                      result && 'hidden',
+                    )}
+                  >
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      aria-label="Camera preview for scanning ticket QR codes"
+                      className={cn(
+                        'size-full object-cover',
+                        cameraStatus !== 'active' && 'hidden',
+                      )}
+                    />
+                    <canvas ref={canvasRef} className="hidden" aria-hidden />
+
+                    {cameraStatus === 'active' && (
+                      <div
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 grid place-items-center p-6"
+                      >
+                        <div className="size-52 max-h-full max-w-full rounded-[12px] border-2 border-primary" />
+                      </div>
+                    )}
+
+                    {cameraStatus !== 'active' && (
+                      <div className="grid size-full place-items-center p-6 text-center">
+                        <div className="grid justify-items-center gap-3">
+                          <CameraSlash aria-hidden className="size-10 opacity-75" />
+                          <p className="max-w-[36ch] text-sm">
+                            {cameraStatus === 'starting' && 'Starting camera...'}
+                            {cameraStatus === 'stopped' &&
+                              'Camera is paused. Start the camera or enter a ticket code manually.'}
+                            {cameraStatus === 'unavailable' &&
+                              (cameraMessage ??
+                                'Camera unavailable. Enter the ticket code manually.')}
+                          </p>
+                          {cameraStatus === 'unavailable' && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={handleToggleCamera}
+                            >
+                              <Camera /> Retry camera
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="text-sm text-muted-foreground">
+                    Point the camera at the participant's QR code. After each scan, the scanner
+                    resets automatically for the next person.
+                  </p>
+                </section>
+
+                {/* Manual code entry form */}
+                <section className="grid gap-4 rounded-[16px] border border-border bg-card p-5">
+                  <div className="grid gap-1">
+                    <h2 className="type-h3">Manual check-in</h2>
+                    <p className="text-sm text-muted-foreground">
+                      If the camera cannot read the QR code, type the code printed beneath it.
+                    </p>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      void handleSubmit((values) => submitCode(values.code, true))(e);
+                    }}
+                    noValidate
+                    className="grid gap-4"
+                  >
+                    <Field error={errors.code?.message} hint>
+                      <FieldLabel>Ticket code</FieldLabel>
+                      <Input
+                        type="text"
+                        placeholder="UC-7F3K-2Q9M-XH4P"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="font-mono uppercase"
+                        {...register('code')}
+                      />
+                      <FieldHint>Case-insensitive, for example UC-7F3K-2Q9M-XH4P.</FieldHint>
+                      <FieldError />
+                    </Field>
+
+                    <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
+                      {submitting ? 'Checking...' : 'Check ticket'}
+                    </Button>
+                  </form>
+                </section>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>
