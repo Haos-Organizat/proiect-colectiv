@@ -222,7 +222,8 @@ Event detail page.
 
 The backend must, **in one database transaction**:
 1. Check the event is `published` and not over. Otherwise `404 not_found`.
-2. Check `1 <= quantity <= maxPerOrder`. Otherwise `422` with `fields.quantity`.
+2. Reject if the caller is the event's organizer (`403`, `"You're the organizer of this event."`), creating no ticket.
+3. Check `1 <= quantity <= maxPerOrder`. Otherwise `422` with `fields.quantity`.
 3. Check `quantity <= ticketsLeft`. Otherwise `409 sold_out` (none left) or `409 not_enough_tickets` with `fields.quantity: "Only 3 tickets are left."`. Lock the event row (`SELECT ... FOR UPDATE`) so two buyers cannot oversell.
 4. Take payment if `price.amount > 0` (see "Payments" below).
 5. Create one `Ticket` per seat with:

@@ -7,6 +7,7 @@ import {
   MapPin,
   Minus,
   Plus,
+  QrCode,
   Ticket,
   Users,
 } from '@phosphor-icons/react';
@@ -510,11 +511,40 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
   const isCancelled =
     event.status === 'cancelled' || event.status === 'anulat' || event.status === 'inactiv';
   const isPast = new Date(event.startsAt) <= new Date();
+  const isOwnEvent = Boolean(
+    user && event.organizer.id && String(event.organizer.id) === String(user.id),
+  );
   const isRegistered = Boolean(user && (event.isRegistered || matchedTicket !== null));
   const ticketId = event.userTicketId ?? matchedTicket?.id ?? null;
   const ticketHref = ticketId
     ? `/account/tickets?ticket=${encodeURIComponent(ticketId)}`
     : '/account/tickets';
+
+  // 0. Organizer viewing their own event: cannot register as an attendee (KAN-69, #51).
+  if (isOwnEvent) {
+    return (
+      <div className={shell}>
+        <p className="type-h3">You're the organizer of this event.</p>
+        <p className="text-muted-foreground">
+          You cannot register for your own event so attendance counts only real participants.
+        </p>
+        <div className="grid gap-2">
+          <Button variant="outline" asChild>
+            <Link to={`/organizer/events/${encodeURIComponent(event.id)}/participants`}>
+              <Users /> Participants
+            </Link>
+          </Button>
+          {!isCancelled && (
+            <Button variant="secondary" asChild>
+              <Link to={`/organizer/events/${encodeURIComponent(event.id)}/scan`}>
+                <QrCode /> Scan tickets
+              </Link>
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // 1. Past or cancelled event: disabled button
   if (isCancelled || isPast) {

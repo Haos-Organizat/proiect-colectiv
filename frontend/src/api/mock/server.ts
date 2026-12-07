@@ -304,6 +304,9 @@ const routes: [string, RegExp, Handler][] = [
       const { eventId, quantity } = body as { eventId: string; quantity: number };
       const event = db.events.find((e) => e.id === eventId && e.status === 'published');
       if (!event) fail(404, 'not_found', 'This event does not exist or was removed.');
+      if (event.organizer.id === user.id) {
+        fail(403, 'organizer_cannot_register', "You're the organizer of this event.");
+      }
       if (event.ticketsLeft === 0) fail(409, 'sold_out', 'This event is sold out.');
       if (quantity > event.ticketsLeft) {
         fail(409, 'not_enough_tickets', `Only ${event.ticketsLeft} tickets are left.`, {
