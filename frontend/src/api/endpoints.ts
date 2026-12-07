@@ -2,11 +2,13 @@ import type {
   EventCategory,
   EventDetail,
   EventPeriod,
+  EventScanSummary,
   EventSummary,
   Order,
   OrganizerEvent,
   OrganizerStats,
   Ticket,
+  TicketScanResult,
   User,
   UserRole,
 } from '@/types/api';
@@ -130,6 +132,15 @@ export const organizerApi = {
   },
   participants: (id: string) =>
     request<Participant[]>(`/organizer/events/${encodeURIComponent(id)}/participants`),
+  /** KAN-60 (#42): event info and live checked-in counters for door scanning. */
+  scanSummary: (id: string) =>
+    request<EventScanSummary>(`/organizer/events/${encodeURIComponent(id)}/scan`),
+  /** KAN-60 (#42): atomically validate and check in a ticket by QR code or manual code. */
+  scanTicket: (id: string, code: string) =>
+    request<TicketScanResult>(`/organizer/events/${encodeURIComponent(id)}/scan`, {
+      method: 'POST',
+      body: { code },
+    }),
   /** KAN-63 (#45): attendance for the organizer's events (all events for an admin). */
   stats: () => request<OrganizerStats>('/organizer/statistici'),
 };
