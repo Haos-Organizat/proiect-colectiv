@@ -143,6 +143,15 @@ interface FlaskEventItem {
   locuri?: number;
   ticketsLeft?: number;
   locuri_ramase?: number;
+  status?: string;
+}
+
+function toEventStatus(raw?: string): EventSummary['status'] {
+  const normalized = (raw ?? '').trim().toLowerCase();
+  if (normalized === 'anulat' || normalized === 'cancelled') return 'cancelled';
+  if (normalized === 'draft') return 'draft';
+  if (normalized === 'activ' || normalized === 'published') return 'published';
+  return undefined;
 }
 
 function toEventSummary(raw: FlaskEventItem): EventSummary {
@@ -151,6 +160,7 @@ function toEventSummary(raw: FlaskEventItem): EventSummary {
   const rawCat = (raw.category ?? raw.categorie ?? '').trim().toLowerCase();
   const capacity = raw.capacity ?? raw.numar_locuri ?? raw.locuri ?? 0;
   const ticketsLeft = raw.ticketsLeft ?? raw.locuri_ramase ?? capacity;
+  const status = toEventStatus(raw.status);
   return {
     id,
     slug: raw.slug ?? id,
@@ -163,6 +173,7 @@ function toEventSummary(raw: FlaskEventItem): EventSummary {
     imageUrl: raw.imageUrl || raw.poza || '/mock/events/hero.webp',
     price: raw.price ?? { amount: 0, currency: 'RON' },
     ticketsLeft: Math.max(0, ticketsLeft),
+    ...(status ? { status } : {}),
   };
 }
 
@@ -221,6 +232,20 @@ export const flaskEvents = {
   /** POST /api/evenimente/<id>/anulare. 403 unless creator or admin; 409 if past or already cancelled. */
   cancel: (id: string) =>
     request<unknown>(`/evenimente/${encodeURIComponent(id)}/anulare`, { method: 'POST' }).then(
+      () => undefined,
+    ),
+};
+
+export const flaskFavorites = {
+  list: () => request<FlaskEventItem[]>('/me/favorites').then((items) => items.map(toEventSummary)),
+
+  add: (eventId: string) =>
+    request<unknown>(`/me/favorites/${encodeURIComponent(eventId)}`, { method: 'POST' }).then(
+      () => undefined,
+    ),
+
+  remove: (eventId: string) =>
+    request<unknown>(`/me/favorites/${encodeURIComponent(eventId)}`, { method: 'DELETE' }).then(
       () => undefined,
     ),
 };

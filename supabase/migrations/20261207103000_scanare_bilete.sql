@@ -17,11 +17,31 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
     v_code TEXT;
+    v_event_status TEXT;
     v_bilet tickets%ROWTYPE;
     v_holder_name TEXT;
     v_checked_in INTEGER;
     v_total_registered INTEGER;
 BEGIN
+    SELECT status INTO v_event_status
+      FROM events
+     WHERE id = p_event_id;
+
+    IF LOWER(COALESCE(v_event_status, '')) IN ('anulat', 'cancelled') THEN
+        SELECT
+            COUNT(*) FILTER (WHERE LOWER(status) IN ('folosita', 'utilizata')),
+            COUNT(*) FILTER (WHERE LOWER(status) IN ('activa', 'folosita', 'utilizata'))
+          INTO v_checked_in, v_total_registered
+          FROM tickets
+         WHERE event_id = p_event_id;
+
+        RETURN jsonb_build_object(
+            'rezultat', 'eveniment_anulat',
+            'checked_in', COALESCE(v_checked_in, 0),
+            'total_registered', COALESCE(v_total_registered, 0)
+        );
+    END IF;
+
     v_code := UPPER(TRIM(COALESCE(p_code, '')));
 
     IF v_code = '' THEN

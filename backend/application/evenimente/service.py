@@ -106,10 +106,12 @@ class EvenimentService:
         eveniment_repository: Any,
         creator_id: int | None = None,
         organizatie_id: int | None = None,
+        favorite_repository: Any = None,
     ) -> None:
         self.eveniment_repository = eveniment_repository
         self.creator_id = creator_id
         self.organizatie_id = organizatie_id if organizatie_id is not None else creator_id
+        self.favorite_repository = favorite_repository
 
     def get_eveniment_by_id(self, event_id: Any, user_id: int | None = None) -> dict[str, Any]:
         if isinstance(event_id, bool):
@@ -155,11 +157,18 @@ class EvenimentService:
                     bilet_id = i.get("id")
                     break
 
+        este_favorit = False
+        if user_id is not None and self.favorite_repository is not None:
+            is_fav_fn = getattr(self.favorite_repository, "is_favorite", None)
+            if callable(is_fav_fn):
+                este_favorit = bool(is_fav_fn(int(user_id), parsed_id))
+
         details = ev.to_dict()
         details["locuri_ramase"] = locuri_ramase
         details["organizatie"] = organizatie
         details["este_inscris"] = este_inscris
         details["bilet_id"] = bilet_id
+        details["este_favorit"] = este_favorit
         return {"eveniment": details, "code": 200}
 
     def list_evenimente(

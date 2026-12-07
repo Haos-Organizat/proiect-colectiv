@@ -243,11 +243,13 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
           <Users /> Participants
         </Button>
         {/* Scan tickets */}
-        <Button variant="secondary" size="sm" asChild className="flex-1">
-          <Link to={`/organizer/events/${e.id}/scan`}>
-            <QrCode /> Scan tickets
-          </Link>
-        </Button>
+        {!isCancelled && (
+          <Button variant="secondary" size="sm" asChild className="flex-1">
+            <Link to={`/organizer/events/${e.id}/scan`}>
+              <QrCode /> Scan tickets
+            </Link>
+          </Button>
+        )}
         {/* Anulează */}
         {canCancel && !confirmingCancel && (
           <Button

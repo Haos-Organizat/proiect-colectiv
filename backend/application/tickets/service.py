@@ -123,9 +123,21 @@ class TicketService:
         user_role: str | None,
     ) -> dict[str, Any]:
         """Validates and marks a ticket as used at the door (KAN-60 / #42)."""
-        _event, err = self._authorize_scan(event_id, user_id, user_role)
-        if err is not None:
-            return err
+        event, err = self._authorize_scan(event_id, user_id, user_role)
+        if err is not None or event is None:
+            return err or {
+                "error": {"code": "not_found", "message": "Event not found."},
+                "code": 404,
+            }
+
+        if str(event.get("status", "")).strip().lower() in ("anulat", "cancelled"):
+            return {
+                "error": {
+                    "code": "event_cancelled",
+                    "message": "This event has been cancelled. Ticket scanning is disabled.",
+                },
+                "code": 409,
+            }
 
         code = raw_code.strip() if isinstance(raw_code, str) else ""
         if not code:
@@ -139,7 +151,16 @@ class TicketService:
             }
 
         raw = self.ticket_repository.scaneaza(event_id, code)
-        outcome = SCAN_OUTCOMES.get(str(raw.get("rezultat", "")).strip().lower(), "invalid")
+        rezultat = str(raw.get("rezultat", "")).strip().lower()
+        if rezultat == "eveniment_anulat":
+            return {
+                "error": {
+                    "code": "event_cancelled",
+                    "message": "This event has been cancelled. Ticket scanning is disabled.",
+                },
+                "code": 409,
+            }
+        outcome = SCAN_OUTCOMES.get(rezultat, "invalid")
         return {
             "result": {
                 "outcome": outcome,

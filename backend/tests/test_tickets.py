@@ -448,3 +448,76 @@ def test_api_scan_permisiuni_creator_admin_si_alt_organizator(monkeypatch: Any) 
     assert res_admin.get_json()["outcome"] == "valid"
     assert res_admin.get_json()["holderName"] == "Elena Rusu"
     assert res_admin.get_json()["checkedIn"] == 2
+
+
+def test_scan_refuzat_pentru_eveniment_anulat(monkeypatch: Any) -> None:
+    repo = _scan_repo()
+    repo.add_local_event(
+        {
+            "id": 30,
+            "title": "Concert Anulat",
+            "start_time": FUTURE,
+            "location": "Cluj-Napoca",
+            "status": "anulat",
+            "organizer_id": 3,
+        }
+    )
+    repo.add_local(
+        {
+            "id": 301,
+            "user_id": 2,
+            "event_id": 30,
+            "code": "UC-ANUL-3030-ZZZZ",
+            "status": "activa",
+            "purchased_at": "2026-12-01T10:00:00+00:00",
+        }
+    )
+    service = TicketService(repo)
+
+    # Biletul rămâne cu status 'activa', dar scanarea este refuzată cu 409
+    res = service.scan_ticket(30, "UC-ANUL-3030-ZZZZ", user_id=3, user_role="organizator")
+    assert res["code"] == 409
+    assert res["error"]["code"] == "event_cancelled"
+    assert repo.get_by_id(301)["status"] == "activa"
+    assert repo.get_event_for_scan(30)["checked_in"] == 0
+
+    # Summary-ul întoarce status == 'cancelled' ca UI-ul să blocheze scanarea
+    summary = service.get_scan_summary(30, user_id=3, user_role="organizator")
+    assert summary["code"] == 200
+    assert summary["summary"]["event"]["status"] == "cancelled"
+
+    # Și prin API HTTP -> 409
+    app = api_index.app
+    app.config["TESTING"] = True
+    org = User(
+        id=3,
+        email="org@ubbcluj.ro",
+        password_hash=generate_password_hash("Parola123!"),
+        first_name="Org",
+        last_name="Test",
+        role="organizator",
+        status="activ",
+    )
+
+    class FakeUserRepo:
+        def __init__(self, _db: Any = None) -> None:
+            pass
+
+        def get_by_id(self, uid: int) -> User | None:
+            return org if int(uid) == 3 else None
+
+        def get_by_email(self, email: str) -> User | None:
+            return org if email == org.email else None
+
+    monkeypatch.setattr("backend.api.index.UserRepository", FakeUserRepo)
+    monkeypatch.setattr("backend.server.routes.auth.UserRepository", FakeUserRepo)
+    monkeypatch.setattr("backend.server.routes.organizer.TicketRepository", lambda _db=None: repo)
+    monkeypatch.setattr(api_index, "supabase_client", None, raising=False)
+    monkeypatch.setattr(api_index, "supabase", None, raising=False)
+
+    client = app.test_client()
+    client.post("/api/auth/login", json={"email": "org@ubbcluj.ro", "password": "Parola123!"})
+    res_http = client.post("/api/organizer/events/30/scan", json={"code": "UC-ANUL-3030-ZZZZ"})
+    assert res_http.status_code == 409
+    assert res_http.get_json()["error"]["code"] == "event_cancelled"
+    assert repo.get_by_id(301)["status"] == "activa"
