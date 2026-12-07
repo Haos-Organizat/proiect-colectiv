@@ -16,6 +16,7 @@ import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import { Button } from '@/components/ui/button';
 import { AuthProvider } from '@/components/AuthProvider';
+import { FavoritesProvider } from '@/components/FavoritesProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { EventsPage } from '@/pages/EventsPage';
 import { HomePage } from '@/pages/HomePage';
@@ -32,6 +33,9 @@ const RegisterPage = lazy(() =>
 );
 const TicketsPage = lazy(() =>
   import('@/pages/TicketsPage').then((m) => ({ default: m.TicketsPage })),
+);
+const FavoritesPage = lazy(() =>
+  import('@/pages/FavoritesPage').then((m) => ({ default: m.FavoritesPage })),
 );
 const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
 const AdminPage = lazy(() => import('@/pages/AdminPage').then((m) => ({ default: m.AdminPage })));
@@ -141,6 +145,18 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: '/favorites',
+        element: (
+          <RequireAuth>
+            <FavoritesPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: '/account/favorites',
+        element: <Navigate to="/favorites" replace />,
+      },
+      {
         path: '/profile',
         element: (
           <RequireAuth>
@@ -220,7 +236,9 @@ const router = createBrowserRouter([
 export default function App() {
   return (
     <AuthProvider>
-      <RouterProvider router={router} />
+      <FavoritesProvider>
+        <RouterProvider router={router} />
+      </FavoritesProvider>
     </AuthProvider>
   );
 }

@@ -51,6 +51,7 @@ export interface EventSummary {
   price: Money;
   /** Seats still available. 0 means sold out. */
   ticketsLeft: number;
+  status?: EventStatus;
 }
 
 export interface EventDetail extends EventSummary {

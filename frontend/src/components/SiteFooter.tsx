@@ -18,6 +18,9 @@ export function SiteFooter() {
           <Link to="/events" className="hover:underline">
             All events
           </Link>
+          <Link to="/favorites" className="hover:underline">
+            Favorites
+          </Link>
           <Link to="/account/tickets" className="hover:underline">
             My tickets
           </Link>

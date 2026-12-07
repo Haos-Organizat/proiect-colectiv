@@ -5,6 +5,7 @@ from typing import Any
 from backend.application.evenimente.service import EvenimentService
 from backend.application.evenimente.validator import CATEGORII_PRINCIPALE
 from backend.infrastructure.evenimente_repository import EvenimentRepository
+from backend.infrastructure.favorite_repository import FavoriteRepository
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
@@ -98,7 +99,12 @@ def get_eveniment_details(event_id: str) -> tuple[Any, int]:
         if getattr(current_user, "is_authenticated", False)
         else None
     )
-    service = EvenimentService(eveniment_repository=repo, creator_id=user_id)
+    fav_repo = FavoriteRepository(supabase_obj) if user_id is not None else None
+    service = EvenimentService(
+        eveniment_repository=repo,
+        creator_id=user_id,
+        favorite_repository=fav_repo,
+    )
     result = service.get_eveniment_by_id(event_id, user_id=user_id)
 
     if "error" in result:

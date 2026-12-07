@@ -49,6 +49,7 @@ export function SiteHeader() {
     { to: '/calendar', label: 'Calendar' },
     ...(user
       ? [
+          { to: '/favorites', label: 'Favorites' },
           { to: '/account/tickets', label: 'My tickets' },
           { to: '/profile', label: 'Profile' },
         ]
