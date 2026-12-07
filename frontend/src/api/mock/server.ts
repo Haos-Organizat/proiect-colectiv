@@ -22,7 +22,7 @@ interface Db {
   users: (User & { password: string })[];
   sessionUserId: string | null;
   events: OrganizerEvent[];
-  tickets: (Ticket & { ownerId: string })[];
+  tickets: (Ticket & { ownerId: string; scannedAt?: string | null })[];
 }
 
 const STORAGE_KEY = 'uc-mock-db';
@@ -452,6 +452,99 @@ const routes: [string, RegExp, Handler][] = [
     },
   ],
   ['GET', /^\/organizer\/events\/([^/]+)$/, ({ params }) => ownEvent(params[0])],
+  [
+    'GET',
+    /^\/organizer\/events\/([^/]+)\/scan$/,
+    ({ params }) => {
+      const event = ownEvent(params[0]);
+      const eventTickets = db.tickets.filter(
+        (t) => t.event.id === event.id && t.status !== 'cancelled',
+      );
+      const checkedIn = eventTickets.filter((t) => t.status === 'used').length;
+      return {
+        event: {
+          id: event.id,
+          title: event.title,
+          startsAt: event.startsAt,
+          venue: [event.venue, event.city].filter(Boolean).join(', '),
+          status: event.status,
+        },
+        checkedIn,
+        totalRegistered: eventTickets.length,
+      };
+    },
+  ],
+  [
+    'POST',
+    /^\/organizer\/events\/([^/]+)\/scan$/,
+    ({ params, body }) => {
+      const event = ownEvent(params[0]);
+      const input = body as { code?: string; qrPayload?: string };
+      const rawCode = (input.code ?? input.qrPayload ?? '').trim();
+      if (!rawCode) {
+        fail(422, 'validation_error', 'Enter a ticket code.', { code: 'Enter a ticket code.' });
+      }
+      const normalized = rawCode.toUpperCase();
+      const counts = () => {
+        const eventTickets = db.tickets.filter(
+          (t) => t.event.id === event.id && t.status !== 'cancelled',
+        );
+        return {
+          checkedIn: eventTickets.filter((t) => t.status === 'used').length,
+          totalRegistered: eventTickets.length,
+        };
+      };
+
+      const ticket = db.tickets.find(
+        (t) => t.code.toUpperCase() === normalized || t.qrPayload.toUpperCase() === normalized,
+      );
+      if (!ticket) {
+        return {
+          outcome: 'invalid',
+          code: normalized,
+          holderName: '',
+          scannedAt: null,
+          ...counts(),
+        };
+      }
+      if (ticket.event.id !== event.id) {
+        return {
+          outcome: 'wrong_event',
+          code: ticket.code,
+          holderName: '',
+          scannedAt: null,
+          ...counts(),
+        };
+      }
+      if (ticket.status === 'used') {
+        return {
+          outcome: 'already_used',
+          code: ticket.code,
+          holderName: ticket.holderName,
+          scannedAt: ticket.scannedAt ?? null,
+          ...counts(),
+        };
+      }
+      if (ticket.status !== 'valid') {
+        return {
+          outcome: 'cancelled',
+          code: ticket.code,
+          holderName: ticket.holderName,
+          scannedAt: null,
+          ...counts(),
+        };
+      }
+      ticket.status = 'used';
+      ticket.scannedAt = new Date().toISOString();
+      return {
+        outcome: 'valid',
+        code: ticket.code,
+        holderName: ticket.holderName,
+        scannedAt: ticket.scannedAt,
+        ...counts(),
+      };
+    },
+  ],
   [
     'POST',
     /^\/organizer\/events$/,

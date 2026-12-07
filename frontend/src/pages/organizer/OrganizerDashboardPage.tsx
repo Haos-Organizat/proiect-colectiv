@@ -5,6 +5,7 @@ import {
   PencilSimple,
   Plus,
   Prohibit,
+  QrCode,
   Users,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -240,6 +241,12 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
           onClick={() => navigate(`/organizer/events/${e.id}/participants`)}
         >
           <Users /> Participants
+        </Button>
+        {/* Scan tickets */}
+        <Button variant="secondary" size="sm" asChild className="flex-1">
+          <Link to={`/organizer/events/${e.id}/scan`}>
+            <QrCode /> Scan tickets
+          </Link>
         </Button>
         {/* Anulează */}
         {canCancel && !confirmingCancel && (

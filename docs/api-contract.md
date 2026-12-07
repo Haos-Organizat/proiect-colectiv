@@ -285,6 +285,22 @@ Edit form ("Save changes", "Save draft", "Publish") and "Cancel event". Body is 
 - Cancelling: set `status: "cancelled"`, mark all its tickets `cancelled`, and **email every ticket holder**. Refunds are out of scope until payments exist.
 - **200** the updated `OrganizerEvent`.
 
+#### `GET /api/organizer/events/:id/scan`
+Door check-in page initial load (KAN-60 / #42). Accessible only to the event creator and admins.
+- **200** `{ event: { id, title, startsAt, venue, status }, checkedIn, totalRegistered }`.
+- **401** logged out, **403** not the event creator or an admin, **404** unknown event.
+
+#### `POST /api/organizer/events/:id/scan`
+Door check-in by QR code or manual ticket code (KAN-60 / #42). Runs atomically (`SELECT ... FOR UPDATE`) so simultaneous scans from two devices can never validate the same ticket twice.
+- Request body: `{ "code": "UC-7F3K-2Q9M-XH4P" }` (also accepts `qrPayload`).
+- **200** `{ outcome, code, holderName, scannedAt, checkedIn, totalRegistered }`, where `outcome` is one of:
+  - `valid`: ticket marked `folosita` (`used`) with `scannedAt` set; `checkedIn` incremented.
+  - `already_used`: ticket was already scanned; `scannedAt` contains the original check-in timestamp.
+  - `cancelled`: participant cancelled their registration.
+  - `wrong_event`: code belongs to a different event.
+  - `invalid`: code does not exist.
+- **401** logged out, **403** not the event creator or an admin, **404** unknown event, **422** empty code (`fields.code`).
+
 #### `POST /api/organizer/uploads`
 Cover photo picker in the event form. `multipart/form-data` with one field `file`.
 - Accept `image/jpeg`, `image/png`, `image/webp`, max 5 MB → otherwise `422` / `413 file_too_large` with `fields.file`.
@@ -297,7 +313,6 @@ Cover photo picker in the event form. `multipart/form-data` with one field `file
 
 | Feature | Suggested endpoint |
 | :--- | :--- |
-| Door check-in by scanning the QR | `POST /api/organizer/check-in` with `{ "qrPayload": "..." }` → verify signature, ticket belongs to one of the organizer's events, `status` is `valid`; set it to `used` and return the `Ticket`. `409 already_used` if scanned twice. |
 | Password reset | `POST /api/auth/password-reset` with `{ "email" }`, always `204` (do not reveal if the email exists). Supabase emails land in Inbucket locally. |
 | Resend ticket email | `POST /api/me/tickets/:id/resend` → `204`. |
 

@@ -194,3 +194,257 @@ def test_renuntare_cere_autentificare() -> None:
     res = client.post("/api/me/tickets/1/renuntare")
 
     assert res.status_code == 401
+
+
+# --- KAN-60 (#42) Scanarea biletelor la intrare ---------------------------------------
+
+
+def _scan_repo() -> TicketRepository:
+    repo = TicketRepository(supabase_client=None)
+    repo.add_local_event(
+        {
+            "id": 10,
+            "title": "Hackathon UniConnect",
+            "start_time": FUTURE,
+            "location": "FSEGA, Cluj-Napoca",
+            "status": "activ",
+            "organizer_id": 3,
+        }
+    )
+    repo.add_local_event(
+        {
+            "id": 20,
+            "title": "Alt Eveniment",
+            "start_time": FUTURE,
+            "location": "Casa de Cultură",
+            "status": "activ",
+            "organizer_id": 4,
+        }
+    )
+    repo.add_local_user(2, "Maria Popescu")
+    repo.add_local_user(6, "Ion Ionescu")
+    repo.add_local_user(7, "Elena Rusu")
+
+    repo.add_local(
+        {
+            "id": 101,
+            "user_id": 2,
+            "event_id": 10,
+            "code": "UC-AAAA-1111-BBBB",
+            "status": "activa",
+            "purchased_at": "2026-12-01T10:00:00+00:00",
+        }
+    )
+    repo.add_local(
+        {
+            "id": 102,
+            "user_id": 6,
+            "event_id": 10,
+            "code": "UC-CCCC-2222-DDDD",
+            "status": "anulata",
+            "purchased_at": "2026-12-01T11:00:00+00:00",
+        }
+    )
+    repo.add_local(
+        {
+            "id": 103,
+            "user_id": 7,
+            "event_id": 10,
+            "code": "UC-EEEE-3333-FFFF",
+            "status": "activa",
+            "purchased_at": "2026-12-01T12:00:00+00:00",
+        }
+    )
+    repo.add_local(
+        {
+            "id": 201,
+            "user_id": 2,
+            "event_id": 20,
+            "code": "UC-XXXX-9999-YYYY",
+            "status": "activa",
+            "purchased_at": "2026-12-01T13:00:00+00:00",
+        }
+    )
+    return repo
+
+
+def test_scan_summary_numara_prezenti_si_total_inscrisi_fara_anulate() -> None:
+    repo = _scan_repo()
+    service = TicketService(repo)
+
+    res = service.get_scan_summary(10, user_id=3, user_role="organizator")
+
+    assert res["code"] == 200
+    summary = res["summary"]
+    assert summary["event"]["title"] == "Hackathon UniConnect"
+    assert summary["checkedIn"] == 0
+    # 2 bilete active + 1 anulat -> totalRegistered = 2
+    assert summary["totalRegistered"] == 2
+
+
+def test_scan_toate_cele_5_rezultate_si_normalizare_cod() -> None:
+    repo = _scan_repo()
+    service = TicketService(repo)
+
+    # 1. Valid (acceptă litere mici și spații introduse manual)
+    r_valid = service.scan_ticket(10, "  uc-aaaa-1111-bbbb ", user_id=3, user_role="organizator")
+    assert r_valid["code"] == 200
+    body_valid = r_valid["result"]
+    assert body_valid["outcome"] == "valid"
+    assert body_valid["holderName"] == "Maria Popescu"
+    assert body_valid["code"] == "UC-AAAA-1111-BBBB"
+    assert body_valid["scannedAt"] is not None
+    assert body_valid["checkedIn"] == 1
+    assert body_valid["totalRegistered"] == 2
+    assert repo.get_by_id(101)["status"] == "folosita"
+
+    # 2. Deja folosit -> întoarce ora scanării și nu incrementează contorul
+    r_used = service.scan_ticket(10, "UC-AAAA-1111-BBBB", user_id=3, user_role="organizator")
+    assert r_used["code"] == 200
+    body_used = r_used["result"]
+    assert body_used["outcome"] == "already_used"
+    assert body_used["holderName"] == "Maria Popescu"
+    assert body_used["scannedAt"] == body_valid["scannedAt"]
+    assert body_used["checkedIn"] == 1
+    assert body_used["totalRegistered"] == 2
+
+    # 3. Anulat
+    r_cancelled = service.scan_ticket(10, "UC-CCCC-2222-DDDD", user_id=3, user_role="organizator")
+    assert r_cancelled["code"] == 200
+    assert r_cancelled["result"]["outcome"] == "cancelled"
+    assert r_cancelled["result"]["checkedIn"] == 1
+
+    # 4. Alt eveniment (biletul rămâne nealterat!)
+    r_wrong = service.scan_ticket(10, "UC-XXXX-9999-YYYY", user_id=3, user_role="organizator")
+    assert r_wrong["code"] == 200
+    assert r_wrong["result"]["outcome"] == "wrong_event"
+    assert repo.get_by_id(201)["status"] == "activa"
+
+    # 5. Invalid (cod inexistent)
+    r_invalid = service.scan_ticket(10, "UC-0000-0000-0000", user_id=3, user_role="organizator")
+    assert r_invalid["code"] == 200
+    assert r_invalid["result"]["outcome"] == "invalid"
+
+    # 6. Cod gol -> 422
+    r_empty = service.scan_ticket(10, "   ", user_id=3, user_role="organizator")
+    assert r_empty["code"] == 422
+
+
+def test_scan_concurent_de_pe_mai_multe_dispozitive_valideaza_o_singura_data() -> None:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    repo = _scan_repo()
+    service = TicketService(repo)
+    workers = 8
+    barrier = threading.Barrier(workers)
+
+    def attempt() -> dict[str, Any]:
+        barrier.wait()
+        return service.scan_ticket(10, "UC-AAAA-1111-BBBB", user_id=3, user_role="organizator")[
+            "result"
+        ]
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda _: attempt(), range(workers)))
+
+    valid_results = [r for r in results if r["outcome"] == "valid"]
+    used_results = [r for r in results if r["outcome"] == "already_used"]
+    assert len(valid_results) == 1
+    assert len(used_results) == workers - 1
+    scanned_at = valid_results[0]["scannedAt"]
+    assert all(r["scannedAt"] == scanned_at for r in used_results)
+    assert repo.get_event_for_scan(10)["checked_in"] == 1
+
+
+def test_api_scan_permisiuni_creator_admin_si_alt_organizator(monkeypatch: Any) -> None:
+    app = api_index.app
+    app.config["TESTING"] = True
+
+    def make_user(uid: int, email: str, role: str) -> User:
+        return User(
+            id=uid,
+            email=email,
+            password_hash=generate_password_hash("Parola123!"),
+            first_name=role.capitalize(),
+            last_name="Test",
+            role=role,
+            status="activ",
+        )
+
+    users = [
+        make_user(2, "student@ubbcluj.ro", "participant"),
+        make_user(3, "org@ubbcluj.ro", "organizator"),
+        make_user(4, "alt.org@ubbcluj.ro", "organizator"),
+        make_user(5, "admin@ubbcluj.ro", "admin"),
+    ]
+    users_by_id = {u.id: u for u in users}
+    users_by_email = {u.email: u for u in users}
+
+    class FakeUserRepo:
+        def __init__(self, _db: Any = None) -> None:
+            pass
+
+        def get_by_id(self, uid: int) -> User | None:
+            return users_by_id.get(int(uid))
+
+        def get_by_email(self, email: str) -> User | None:
+            return users_by_email.get(email)
+
+    repo = _scan_repo()
+    monkeypatch.setattr("backend.api.index.UserRepository", FakeUserRepo)
+    monkeypatch.setattr("backend.server.routes.auth.UserRepository", FakeUserRepo)
+    monkeypatch.setattr("backend.server.routes.organizer.TicketRepository", lambda _db=None: repo)
+    monkeypatch.setattr(api_index, "supabase_client", None, raising=False)
+    monkeypatch.setattr(api_index, "supabase", None, raising=False)
+
+    client = app.test_client()
+
+    # Neautentificat -> 401
+    assert client.get("/api/organizer/events/10/scan").status_code == 401
+    assert (
+        client.post("/api/organizer/events/10/scan", json={"code": "UC-AAAA-1111-BBBB"}).status_code
+        == 401
+    )
+
+    # Participant -> 403
+    client.post("/api/auth/login", json={"email": "student@ubbcluj.ro", "password": "Parola123!"})
+    assert client.get("/api/organizer/events/10/scan").status_code == 403
+    assert (
+        client.post("/api/organizer/events/10/scan", json={"code": "UC-AAAA-1111-BBBB"}).status_code
+        == 403
+    )
+    client.post("/api/auth/logout")
+
+    # Alt organizator (nu e creatorul evenimentului 10) -> 403
+    client.post("/api/auth/login", json={"email": "alt.org@ubbcluj.ro", "password": "Parola123!"})
+    assert client.get("/api/organizer/events/10/scan").status_code == 403
+    assert (
+        client.post("/api/organizer/events/10/scan", json={"code": "UC-AAAA-1111-BBBB"}).status_code
+        == 403
+    )
+    client.post("/api/auth/logout")
+
+    # Creatorul evenimentului -> 200
+    client.post("/api/auth/login", json={"email": "org@ubbcluj.ro", "password": "Parola123!"})
+    res_summary = client.get("/api/organizer/events/10/scan")
+    assert res_summary.status_code == 200
+    assert res_summary.get_json()["checkedIn"] == 0
+    assert res_summary.get_json()["totalRegistered"] == 2
+
+    res_scan = client.post("/api/organizer/events/10/scan", json={"code": "UC-AAAA-1111-BBBB"})
+    assert res_scan.status_code == 200
+    assert res_scan.get_json()["outcome"] == "valid"
+    assert res_scan.get_json()["checkedIn"] == 1
+
+    # Eveniment inexistent -> 404
+    assert client.get("/api/organizer/events/9999/scan").status_code == 404
+    client.post("/api/auth/logout")
+
+    # Admin poate scana biletele oricărui eveniment -> 200
+    client.post("/api/auth/login", json={"email": "admin@ubbcluj.ro", "password": "Parola123!"})
+    res_admin = client.post("/api/organizer/events/10/scan", json={"code": "UC-EEEE-3333-FFFF"})
+    assert res_admin.status_code == 200
+    assert res_admin.get_json()["outcome"] == "valid"
+    assert res_admin.get_json()["holderName"] == "Elena Rusu"
+    assert res_admin.get_json()["checkedIn"] == 2

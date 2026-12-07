@@ -58,6 +58,9 @@ const EditEventPage = lazy(() =>
 const ParticipantsPage = lazy(() =>
   import('@/pages/organizer/ParticipantsPage').then((m) => ({ default: m.ParticipantsPage })),
 );
+const ScanTicketsPage = lazy(() =>
+  import('@/pages/organizer/ScanTicketsPage').then((m) => ({ default: m.ScanTicketsPage })),
+);
 const StatsPage = lazy(() =>
   import('@/pages/organizer/StatsPage').then((m) => ({ default: m.StatsPage })),
 );
@@ -177,6 +180,14 @@ const router = createBrowserRouter([
         element: (
           <RequireAuth role="organizer">
             <ParticipantsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: '/organizer/events/:id/scan',
+        element: (
+          <RequireAuth role="organizer">
+            <ScanTicketsPage />
           </RequireAuth>
         ),
       },

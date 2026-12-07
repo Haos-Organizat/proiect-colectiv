@@ -135,3 +135,28 @@ export interface OrganizerStats {
   };
   events: EventAttendance[];
 }
+
+export type TicketScanOutcome = 'valid' | 'already_used' | 'cancelled' | 'wrong_event' | 'invalid';
+
+/** GET /api/organizer/events/:id/scan (KAN-60, #42). */
+export interface EventScanSummary {
+  event: {
+    id: string;
+    title: string;
+    startsAt: string;
+    venue: string;
+    status: EventStatus;
+  };
+  checkedIn: number;
+  totalRegistered: number;
+}
+
+/** POST /api/organizer/events/:id/scan (KAN-60, #42). */
+export interface TicketScanResult {
+  outcome: TicketScanOutcome;
+  code: string;
+  holderName: string;
+  scannedAt: string | null;
+  checkedIn: number;
+  totalRegistered: number;
+}

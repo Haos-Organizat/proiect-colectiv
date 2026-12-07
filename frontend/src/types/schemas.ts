@@ -103,3 +103,8 @@ export const eventFormSchema = z
     message: 'The event must start in the future.',
   });
 export type EventFormInput = z.infer<typeof eventFormSchema>;
+
+export const manualScanSchema = z.object({
+  code: z.string().trim().min(1, 'Enter a ticket code.').max(100, 'Ticket code is too long.'),
+});
+export type ManualScanInput = z.infer<typeof manualScanSchema>;
