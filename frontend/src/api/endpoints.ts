@@ -13,7 +13,7 @@ import type {
   UserRole,
 } from '@/types/api';
 import { request, USE_MOCKS } from './client';
-import { flaskAuth, flaskEvents, flaskOrders, type RegisterInput } from './flask';
+import { flaskAuth, flaskEvents, flaskFavorites, flaskOrders, type RegisterInput } from './flask';
 
 /*
  * Every backend call the frontend makes. docs/api-contract.md describes each one.
@@ -63,6 +63,22 @@ export const ticketsApi = {
   /** KAN-49 (#35): cancel the registration; the seat frees up and the ticket stops being valid. */
   cancel: (id: string) =>
     request<Ticket>(`/me/tickets/${encodeURIComponent(id)}/renuntare`, { method: 'POST' }),
+};
+
+export const favoritesApi = {
+  list: () => (USE_MOCKS ? request<EventSummary[]>('/me/favorites') : flaskFavorites.list()),
+  add: (eventId: string) =>
+    USE_MOCKS
+      ? request<unknown>(`/me/favorites/${encodeURIComponent(eventId)}`, { method: 'POST' }).then(
+          () => undefined,
+        )
+      : flaskFavorites.add(eventId),
+  remove: (eventId: string) =>
+    USE_MOCKS
+      ? request<unknown>(`/me/favorites/${encodeURIComponent(eventId)}`, { method: 'DELETE' }).then(
+          () => undefined,
+        )
+      : flaskFavorites.remove(eventId),
 };
 
 export interface EventPayload {

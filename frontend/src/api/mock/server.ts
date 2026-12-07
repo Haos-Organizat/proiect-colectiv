@@ -23,6 +23,7 @@ interface Db {
   sessionUserId: string | null;
   events: OrganizerEvent[];
   tickets: (Ticket & { ownerId: string; scannedAt?: string | null })[];
+  favorites: { userId: string; eventId: string; createdAt: string }[];
 }
 
 const STORAGE_KEY = 'uc-mock-db';
@@ -43,13 +44,21 @@ function freshDb(): Db {
     sessionUserId: null,
     events: structuredClone(seedEvents),
     tickets: [],
+    favorites: [],
   };
 }
 
 function load(): Db {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as Db;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Db>;
+      return {
+        ...freshDb(),
+        ...parsed,
+        favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
+      };
+    }
   } catch {
     // Storage blocked or corrupt: fall back to fresh seed data.
   }
@@ -395,6 +404,51 @@ const routes: [string, RegExp, Handler][] = [
         event.ticketsSold -= 1;
       }
       return publicTicket(ticket);
+    },
+  ],
+
+  // Favorites
+  [
+    'GET',
+    /^\/me\/favorites$/,
+    () => {
+      const user = currentUser();
+      const byId = new Map(db.events.map((e) => [e.id, e]));
+      return db.favorites
+        .filter((f) => f.userId === user.id)
+        .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((f) => byId.get(f.eventId))
+        .filter((e): e is OrganizerEvent => Boolean(e))
+        .map((e) => ({ ...summary(e), status: e.status }));
+    },
+  ],
+  [
+    'POST',
+    /^\/me\/favorites\/([^/]+)$/,
+    ({ params }) => {
+      const user = currentUser();
+      const event = db.events.find((e) => e.id === params[0]);
+      if (!event) fail(404, 'not_found', 'Event not found.');
+      if (db.favorites.some((f) => f.userId === user.id && f.eventId === event.id)) {
+        fail(409, 'already_favorite', 'This event is already saved to favorites.');
+      }
+      db.favorites.push({
+        userId: user.id,
+        eventId: event.id,
+        createdAt: new Date().toISOString(),
+      });
+      return { eventId: event.id, isFavorite: true };
+    },
+  ],
+  [
+    'DELETE',
+    /^\/me\/favorites\/([^/]+)$/,
+    ({ params }) => {
+      const user = currentUser();
+      const index = db.favorites.findIndex((f) => f.userId === user.id && f.eventId === params[0]);
+      if (index === -1) fail(404, 'not_found', 'Favorite not found.');
+      db.favorites.splice(index, 1);
+      return { eventId: params[0], isFavorite: false };
     },
   ],
 
