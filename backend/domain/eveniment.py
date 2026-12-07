@@ -16,6 +16,7 @@ class Eveniment:
     status: str = "activ"
     poza: str | None = None
     pret: float | None = None
+    data_sfarsit: str | None = None
 
     @property
     def locuri(self) -> int:
@@ -23,7 +24,7 @@ class Eveniment:
 
     def to_dict(self) -> dict[str, Any]:
         pret_val = float(self.pret) if self.pret is not None else 0.0
-        return {
+        data: dict[str, Any] = {
             "id": self.id,
             "titlu": self.titlu,
             "descriere": self.descriere,
@@ -39,3 +40,7 @@ class Eveniment:
             "creator_id": self.creator_id,
             "status": self.status,
         }
+        if self.data_sfarsit is not None:
+            data["data_sfarsit"] = self.data_sfarsit
+            data["endsAt"] = self.data_sfarsit
+        return data

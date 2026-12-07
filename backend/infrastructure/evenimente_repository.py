@@ -31,6 +31,8 @@ class EvenimentRepository:
             "organizer_id": eveniment.creator_id,
             "status": eveniment.status,
         }
+        if eveniment.data_sfarsit is not None:
+            row["end_time"] = eveniment.data_sfarsit
         if eveniment.poza is not None:
             row["image_url"] = eveniment.poza
         if eveniment.pret is not None:
@@ -76,12 +78,14 @@ class EvenimentRepository:
 
     @staticmethod
     def from_row(row: dict[str, Any]) -> Eveniment:
+        raw_end = row.get("end_time")
         return Eveniment(
             id=row.get("id"),
             titlu=row.get("title", ""),
             descriere=row.get("description", ""),
             categorie=row.get("category", ""),
             data_ora=str(row.get("start_time", "")),
+            data_sfarsit=str(raw_end) if raw_end is not None else None,
             loc=row.get("location", ""),
             numar_locuri=row.get("capacity") or 0,
             organizatie_id=row.get("organizer_id"),

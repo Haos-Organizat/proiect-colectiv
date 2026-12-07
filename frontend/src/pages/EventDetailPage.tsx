@@ -105,6 +105,7 @@ interface RawEventResponse {
   organizatie_id?: number | string | null;
   creator_id?: number | string | null;
   status?: EventStatus | 'activ' | 'anulat' | 'inactiv';
+  este_trecut?: boolean;
   isRegistered?: boolean;
   este_inscris?: boolean;
   userTicketId?: string | null;
@@ -114,6 +115,7 @@ interface RawEventResponse {
 
 export interface EventDetailView extends EventDetail {
   status: EventStatus | 'activ' | 'anulat' | 'inactiv';
+  isPast: boolean;
   isRegistered: boolean;
   userTicketId: string | null;
 }
@@ -193,6 +195,7 @@ function normalizeEventDetail(raw: RawEventResponse, currentUserId?: string): Ev
     description,
     organizer: { id: organizerId, name: organizerName },
     status: raw.status ?? 'published',
+    isPast: Boolean(raw.este_trecut),
     isRegistered,
     userTicketId,
   };
@@ -229,7 +232,8 @@ export function EventDetailPage() {
   // After a successful cancel, show the cancelled state at once (the server agrees on reload).
   const e: EventDetailView = cancelledId === base.id ? { ...base, status: 'anulat' } : base;
   const isCancelled = e.status === 'cancelled' || e.status === 'anulat' || e.status === 'inactiv';
-  const isPast = new Date(e.startsAt) <= new Date();
+  const endReference = e.endsAt && e.endsAt !== e.startsAt ? e.endsAt : e.startsAt;
+  const isPast = e.isPast || new Date(endReference) <= new Date();
   const canCancel =
     user != null &&
     !isCancelled &&
@@ -255,13 +259,23 @@ export function EventDetailPage() {
           <p className="mx-auto max-w-[1200px] px-4 py-3 font-semibold md:px-8">Eveniment anulat</p>
         </div>
       )}
+      {!isCancelled && isPast && (
+        <div role="status" className="border-b border-border bg-card">
+          <p className="mx-auto max-w-[1200px] px-4 py-3 font-semibold md:px-8">
+            Evenimentul a avut deja loc
+          </p>
+        </div>
+      )}
       <div className="surface-ink">
         <div className="mx-auto grid max-w-[1200px] gap-8 px-4 py-10 md:grid-cols-[1.2fr_1fr] md:items-end md:px-8 md:py-16">
           <div className="grid content-start gap-4">
             <p className="flex flex-wrap gap-2">
               <Badge variant="primary">{CATEGORY_LABELS[e.category]}</Badge>
               {isCancelled && <Badge variant="muted">Cancelled</Badge>}
-              {!isCancelled && e.ticketsLeft === 0 && <Badge variant="solid">Sold out</Badge>}
+              {!isCancelled && isPast && <Badge variant="muted">Încheiat</Badge>}
+              {!isCancelled && !isPast && e.ticketsLeft === 0 && (
+                <Badge variant="solid">Sold out</Badge>
+              )}
             </p>
             <h1 className="type-h1">{e.title}</h1>
             <p className="text-muted-foreground">by {e.organizer.name}</p>
@@ -485,7 +499,9 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
 
   const isCancelled =
     event.status === 'cancelled' || event.status === 'anulat' || event.status === 'inactiv';
-  const isPast = new Date(event.startsAt) <= new Date();
+  const endReference =
+    event.endsAt && event.endsAt !== event.startsAt ? event.endsAt : event.startsAt;
+  const isPast = event.isPast || new Date(endReference) <= new Date();
   const isRegistered = Boolean(user && (event.isRegistered || matchedTicket !== null));
   const ticketId = event.userTicketId ?? matchedTicket?.id ?? null;
   const ticketHref = ticketId
