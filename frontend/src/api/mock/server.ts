@@ -22,7 +22,8 @@ interface Db {
   users: (User & { password: string })[];
   sessionUserId: string | null;
   events: OrganizerEvent[];
-  tickets: (Ticket & { ownerId: string })[];
+  tickets: (Ticket & { ownerId: string; scannedAt?: string | null })[];
+  favorites: { userId: string; eventId: string; createdAt: string }[];
 }
 
 const STORAGE_KEY = 'uc-mock-db';
@@ -43,13 +44,21 @@ function freshDb(): Db {
     sessionUserId: null,
     events: structuredClone(seedEvents),
     tickets: [],
+    favorites: [],
   };
 }
 
 function load(): Db {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as Db;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Db>;
+      return {
+        ...freshDb(),
+        ...parsed,
+        favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
+      };
+    }
   } catch {
     // Storage blocked or corrupt: fall back to fresh seed data.
   }
@@ -398,6 +407,51 @@ const routes: [string, RegExp, Handler][] = [
     },
   ],
 
+  // Favorites
+  [
+    'GET',
+    /^\/me\/favorites$/,
+    () => {
+      const user = currentUser();
+      const byId = new Map(db.events.map((e) => [e.id, e]));
+      return db.favorites
+        .filter((f) => f.userId === user.id)
+        .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((f) => byId.get(f.eventId))
+        .filter((e): e is OrganizerEvent => Boolean(e))
+        .map((e) => ({ ...summary(e), status: e.status }));
+    },
+  ],
+  [
+    'POST',
+    /^\/me\/favorites\/([^/]+)$/,
+    ({ params }) => {
+      const user = currentUser();
+      const event = db.events.find((e) => e.id === params[0]);
+      if (!event) fail(404, 'not_found', 'Event not found.');
+      if (db.favorites.some((f) => f.userId === user.id && f.eventId === event.id)) {
+        fail(409, 'already_favorite', 'This event is already saved to favorites.');
+      }
+      db.favorites.push({
+        userId: user.id,
+        eventId: event.id,
+        createdAt: new Date().toISOString(),
+      });
+      return { eventId: event.id, isFavorite: true };
+    },
+  ],
+  [
+    'DELETE',
+    /^\/me\/favorites\/([^/]+)$/,
+    ({ params }) => {
+      const user = currentUser();
+      const index = db.favorites.findIndex((f) => f.userId === user.id && f.eventId === params[0]);
+      if (index === -1) fail(404, 'not_found', 'Favorite not found.');
+      db.favorites.splice(index, 1);
+      return { eventId: params[0], isFavorite: false };
+    },
+  ],
+
   // Organizer
   [
     'GET',
@@ -452,6 +506,102 @@ const routes: [string, RegExp, Handler][] = [
     },
   ],
   ['GET', /^\/organizer\/events\/([^/]+)$/, ({ params }) => ownEvent(params[0])],
+  [
+    'GET',
+    /^\/organizer\/events\/([^/]+)\/scan$/,
+    ({ params }) => {
+      const event = ownEvent(params[0]);
+      const eventTickets = db.tickets.filter(
+        (t) => t.event.id === event.id && t.status !== 'cancelled',
+      );
+      const checkedIn = eventTickets.filter((t) => t.status === 'used').length;
+      return {
+        event: {
+          id: event.id,
+          title: event.title,
+          startsAt: event.startsAt,
+          venue: [event.venue, event.city].filter(Boolean).join(', '),
+          status: event.status,
+        },
+        checkedIn,
+        totalRegistered: eventTickets.length,
+      };
+    },
+  ],
+  [
+    'POST',
+    /^\/organizer\/events\/([^/]+)\/scan$/,
+    ({ params, body }) => {
+      const event = ownEvent(params[0]);
+      if (event.status === 'cancelled') {
+        fail(409, 'event_cancelled', 'This event has been cancelled. Ticket scanning is disabled.');
+      }
+      const input = body as { code?: string; qrPayload?: string };
+      const rawCode = (input.code ?? input.qrPayload ?? '').trim();
+      if (!rawCode) {
+        fail(422, 'validation_error', 'Enter a ticket code.', { code: 'Enter a ticket code.' });
+      }
+      const normalized = rawCode.toUpperCase();
+      const counts = () => {
+        const eventTickets = db.tickets.filter(
+          (t) => t.event.id === event.id && t.status !== 'cancelled',
+        );
+        return {
+          checkedIn: eventTickets.filter((t) => t.status === 'used').length,
+          totalRegistered: eventTickets.length,
+        };
+      };
+
+      const ticket = db.tickets.find(
+        (t) => t.code.toUpperCase() === normalized || t.qrPayload.toUpperCase() === normalized,
+      );
+      if (!ticket) {
+        return {
+          outcome: 'invalid',
+          code: normalized,
+          holderName: '',
+          scannedAt: null,
+          ...counts(),
+        };
+      }
+      if (ticket.event.id !== event.id) {
+        return {
+          outcome: 'wrong_event',
+          code: ticket.code,
+          holderName: '',
+          scannedAt: null,
+          ...counts(),
+        };
+      }
+      if (ticket.status === 'used') {
+        return {
+          outcome: 'already_used',
+          code: ticket.code,
+          holderName: ticket.holderName,
+          scannedAt: ticket.scannedAt ?? null,
+          ...counts(),
+        };
+      }
+      if (ticket.status !== 'valid') {
+        return {
+          outcome: 'cancelled',
+          code: ticket.code,
+          holderName: ticket.holderName,
+          scannedAt: null,
+          ...counts(),
+        };
+      }
+      ticket.status = 'used';
+      ticket.scannedAt = new Date().toISOString();
+      return {
+        outcome: 'valid',
+        code: ticket.code,
+        holderName: ticket.holderName,
+        scannedAt: ticket.scannedAt,
+        ...counts(),
+      };
+    },
+  ],
   [
     'POST',
     /^\/organizer\/events$/,

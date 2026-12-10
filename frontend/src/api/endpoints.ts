@@ -2,16 +2,18 @@ import type {
   EventCategory,
   EventDetail,
   EventPeriod,
+  EventScanSummary,
   EventSummary,
   Order,
   OrganizerEvent,
   OrganizerStats,
   Ticket,
+  TicketScanResult,
   User,
   UserRole,
 } from '@/types/api';
 import { request, USE_MOCKS } from './client';
-import { flaskAuth, flaskEvents, flaskOrders, type RegisterInput } from './flask';
+import { flaskAuth, flaskEvents, flaskFavorites, flaskOrders, type RegisterInput } from './flask';
 
 /*
  * Every backend call the frontend makes. docs/api-contract.md describes each one.
@@ -61,6 +63,22 @@ export const ticketsApi = {
   /** KAN-49 (#35): cancel the registration; the seat frees up and the ticket stops being valid. */
   cancel: (id: string) =>
     request<Ticket>(`/me/tickets/${encodeURIComponent(id)}/renuntare`, { method: 'POST' }),
+};
+
+export const favoritesApi = {
+  list: () => (USE_MOCKS ? request<EventSummary[]>('/me/favorites') : flaskFavorites.list()),
+  add: (eventId: string) =>
+    USE_MOCKS
+      ? request<unknown>(`/me/favorites/${encodeURIComponent(eventId)}`, { method: 'POST' }).then(
+          () => undefined,
+        )
+      : flaskFavorites.add(eventId),
+  remove: (eventId: string) =>
+    USE_MOCKS
+      ? request<unknown>(`/me/favorites/${encodeURIComponent(eventId)}`, { method: 'DELETE' }).then(
+          () => undefined,
+        )
+      : flaskFavorites.remove(eventId),
 };
 
 export interface EventPayload {
@@ -114,6 +132,15 @@ export const organizerApi = {
   },
   participants: (id: string) =>
     request<Participant[]>(`/organizer/events/${encodeURIComponent(id)}/participants`),
+  /** KAN-60 (#42): event info and live checked-in counters for door scanning. */
+  scanSummary: (id: string) =>
+    request<EventScanSummary>(`/organizer/events/${encodeURIComponent(id)}/scan`),
+  /** KAN-60 (#42): atomically validate and check in a ticket by QR code or manual code. */
+  scanTicket: (id: string, code: string) =>
+    request<TicketScanResult>(`/organizer/events/${encodeURIComponent(id)}/scan`, {
+      method: 'POST',
+      body: { code },
+    }),
   /** KAN-63 (#45): attendance for the organizer's events (all events for an admin). */
   stats: () => request<OrganizerStats>('/organizer/statistici'),
 };

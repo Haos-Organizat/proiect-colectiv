@@ -51,6 +51,7 @@ export interface EventSummary {
   price: Money;
   /** Seats still available. 0 means sold out. */
   ticketsLeft: number;
+  status?: EventStatus;
 }
 
 export interface EventDetail extends EventSummary {
@@ -134,4 +135,29 @@ export interface OrganizerStats {
     averageAttendanceRate: number | null;
   };
   events: EventAttendance[];
+}
+
+export type TicketScanOutcome = 'valid' | 'already_used' | 'cancelled' | 'wrong_event' | 'invalid';
+
+/** GET /api/organizer/events/:id/scan (KAN-60, #42). */
+export interface EventScanSummary {
+  event: {
+    id: string;
+    title: string;
+    startsAt: string;
+    venue: string;
+    status: EventStatus;
+  };
+  checkedIn: number;
+  totalRegistered: number;
+}
+
+/** POST /api/organizer/events/:id/scan (KAN-60, #42). */
+export interface TicketScanResult {
+  outcome: TicketScanOutcome;
+  code: string;
+  holderName: string;
+  scannedAt: string | null;
+  checkedIn: number;
+  totalRegistered: number;
 }

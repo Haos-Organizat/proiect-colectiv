@@ -11,6 +11,8 @@ import { useFetch } from '@/hooks/useFetch';
 const TICKET_STATUS: Record<string, { label: string; variant: 'success' | 'muted' | 'outline' }> = {
   activa: { label: 'Activă', variant: 'success' },
   valid: { label: 'Valid', variant: 'success' },
+  folosita: { label: 'Folosit', variant: 'muted' },
+  utilizata: { label: 'Folosit', variant: 'muted' },
   used: { label: 'Folosit', variant: 'muted' },
   anulata: { label: 'Anulată', variant: 'muted' },
   cancelled: { label: 'Anulat', variant: 'muted' },
