@@ -955,7 +955,7 @@ def test_inscriere_refuzata_cand_locurile_sunt_epuizate() -> None:
     service = EvenimentService(repo)
 
     assert service.inscrie(1, user_id=2)["code"] == 201
-    result = service.inscrie(1, user_id=3)
+    result = service.inscrie(1, user_id=4)
 
     assert result == {"error": "Locuri epuizate.", "code": 409}
 
@@ -978,7 +978,7 @@ def test_inscriere_reincearca_daca_codul_exista_deja() -> None:
     coduri = iter(["UC-AAAA-AAAA-AAAA", "UC-AAAA-AAAA-AAAA", "UC-BBBB-BBBB-BBBB"])
 
     assert service.inscrie(1, user_id=2, genereaza_cod=lambda: next(coduri))["code"] == 201
-    result = service.inscrie(1, user_id=3, genereaza_cod=lambda: next(coduri))
+    result = service.inscrie(1, user_id=4, genereaza_cod=lambda: next(coduri))
 
     assert result["code"] == 201
     assert result["bilet"]["cod"] == "UC-BBBB-BBBB-BBBB"
@@ -1032,3 +1032,49 @@ def test_api_inscriere(monkeypatch: Any) -> None:
     # A doua oară -> 409; inexistent -> 404
     assert client.post("/api/evenimente/1/inscriere").status_code == 409
     assert client.post("/api/evenimente/999/inscriere").status_code == 404
+
+
+# --- KAN-69 (#51) Organizatorul nu se poate înscrie la propriile evenimente ---
+
+
+def test_inscriere_organizator_refuzata_la_propriul_eveniment_dar_permisa_la_altele() -> None:
+    repo = _repo(
+        _eveniment(_viitor(), creator_id=3),
+        _eveniment(_viitor(), creator_id=4),
+    )
+    service = EvenimentService(repo)
+
+    # Creatorul (user_id=3) nu se poate înscrie la evenimentul 1 și nu se creează bilet
+    own = service.inscrie(1, user_id=3)
+    assert own["code"] == 403
+    assert own["error"] == "Ești organizatorul acestui eveniment."
+    assert repo.get_inscrieri_by_eveniment(1) == []
+
+    # Același organizator se poate înscrie la evenimentul 2 (creat de user_id=4)
+    other = service.inscrie(2, user_id=3)
+    assert other["code"] == 201
+    assert other["bilet"]["cod"].startswith("UC-")
+    assert len(repo.get_inscrieri_by_eveniment(2)) == 1
+
+
+def test_api_inscriere_organizator_propriul_eveniment_si_alt_eveniment(
+    monkeypatch: Any,
+) -> None:
+    repo = _repo(
+        _eveniment(_viitor(), creator_id=3),
+        _eveniment(_viitor(), creator_id=4),
+    )
+    client = _client_cu_utilizatori(monkeypatch, repo)
+
+    # Organizatorul 3 încearcă direct pe server să se înscrie la propriul eveniment (id=1)
+    _login(client, "org@ubbcluj.ro")
+    res_own = client.post("/api/evenimente/1/inscriere")
+    assert res_own.status_code == 403
+    assert res_own.get_json()["error"] == "Ești organizatorul acestui eveniment."
+    assert repo.get_inscrieri_by_eveniment(1) == []
+
+    # Același organizator se poate înscrie la evenimentul altui organizator (id=2)
+    res_other = client.post("/api/evenimente/2/inscriere")
+    assert res_other.status_code == 201
+    assert res_other.get_json()["cod"].startswith("UC-")
+    assert len(repo.get_inscrieri_by_eveniment(2)) == 1

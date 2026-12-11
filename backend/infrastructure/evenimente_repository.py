@@ -115,6 +115,9 @@ class EvenimentRepository:
         ev = self.get_by_id(event_id)
         if ev is None:
             return {"rezultat": "negasit"}
+        owner_id = ev.creator_id if ev.creator_id is not None else ev.organizatie_id
+        if owner_id is not None and int(owner_id) == int(user_id):
+            return {"rezultat": "este_organizator"}
         bilete = self.get_inscrieri_by_eveniment(event_id)
         if any(int(b.get("user_id", -1)) == int(user_id) for b in bilete):
             return {"rezultat": "deja_inscris"}

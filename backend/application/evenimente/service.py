@@ -93,6 +93,7 @@ INCERCARI_COD = 5
 # Rezultatul funcției `inscrie_la_eveniment` -> (mesaj, cod HTTP).
 INSCRIERE_ERORI: dict[str, tuple[str, int]] = {
     "negasit": ("Evenimentul nu a fost găsit.", 404),
+    "este_organizator": ("Ești organizatorul acestui eveniment.", 403),
     "anulat": ("Evenimentul a fost anulat. Înscrierile nu mai sunt posibile.", 409),
     "trecut": ("Evenimentul a avut deja loc. Înscrierile s-au închis.", 409),
     "deja_inscris": ("Ești deja înscris la acest eveniment.", 409),
@@ -366,6 +367,10 @@ class EvenimentService:
         ev = self.eveniment_repository.get_by_id(parsed_id) if parsed_id > 0 else None
         if ev is None:
             return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+        owner_id = ev.creator_id if ev.creator_id is not None else ev.organizatie_id
+        if owner_id is not None and int(owner_id) == int(user_id):
+            mesaj, cod_http = INSCRIERE_ERORI["este_organizator"]
+            return {"error": mesaj, "code": cod_http}
         if ev.status == "anulat":
             return {"error": INSCRIERE_ERORI["anulat"][0], "code": 409}
         if self._este_trecut(ev.data_ora):
