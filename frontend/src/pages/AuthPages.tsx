@@ -8,7 +8,15 @@ import { authApi } from '@/api/endpoints';
 import { FormAlert } from '@/components/PageState';
 import { Seo } from '@/components/Seo';
 import { Button } from '@/components/ui/button';
-import { Checkbox, Field, FieldError, FieldHint, FieldLabel, Input } from '@/components/ui/field';
+import {
+  Checkbox,
+  Field,
+  FieldError,
+  FieldHint,
+  FieldLabel,
+  Input,
+  PasswordInput,
+} from '@/components/ui/field';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 import { loginSchema, registerSchema, type LoginInput, type RegisterInput } from '@/types/schemas';
@@ -127,7 +135,7 @@ export function LoginPage() {
         </Field>
         <Field error={errors.password?.message}>
           <FieldLabel>Password</FieldLabel>
-          <Input type="password" autoComplete="current-password" {...register('password')} />
+          <PasswordInput autoComplete="current-password" {...register('password')} />
           <FieldError />
         </Field>
         {formError && <FormAlert>{formError}</FormAlert>}
@@ -219,13 +227,13 @@ export function RegisterPage() {
         </Field>
         <Field error={errors.password?.message} hint>
           <FieldLabel>Password</FieldLabel>
-          <Input type="password" autoComplete="new-password" {...register('password')} />
+          <PasswordInput autoComplete="new-password" {...register('password')} />
           <FieldHint>At least 8 characters, with an uppercase and a lowercase letter.</FieldHint>
           <FieldError />
         </Field>
         <Field error={errors.confirmPassword?.message}>
           <FieldLabel>Repeat password</FieldLabel>
-          <Input type="password" autoComplete="new-password" {...register('confirmPassword')} />
+          <PasswordInput autoComplete="new-password" {...register('confirmPassword')} />
           <FieldError />
         </Field>
         {/* The real backend creates every account as a participant; organizers are set
