@@ -395,6 +395,7 @@ interface FlaskBilet {
   data_inscriere: string;
   titular: string;
   email: string;
+  email_trimis?: boolean;
   eveniment: { id: number; titlu: string; data_ora: string; loc: string; poza: string | null };
 }
 
@@ -405,7 +406,7 @@ function toOrder(b: FlaskBilet): Order {
     eventId,
     quantity: 1,
     total: { amount: 0, currency: 'RON' },
-    emailedTo: b.email,
+    emailedTo: b.email_trimis === false ? '' : b.email,
     tickets: [
       {
         id: String(b.id),

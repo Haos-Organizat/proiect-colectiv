@@ -443,6 +443,7 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
   const [matchedTicket, setMatchedTicket] = useState<UserTicket | null>(null);
+  const [emailedTo, setEmailedTo] = useState<string | null>(null);
   const max = Math.max(1, Math.min(event.maxPerOrder, Math.max(1, event.ticketsLeft)));
 
   useEffect(() => {
@@ -497,6 +498,7 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
       const order = await ordersApi.create({ eventId: event.id, quantity });
       // Stay on the event: the card switches to "You're registered" with a link to the ticket.
       setMatchedTicket(order.tickets[0] ?? null);
+      setEmailedTo(order.emailedTo || null);
     } catch (err) {
       if (err instanceof ApiError && err.fields.quantity) {
         setError('quantity', { message: err.fields.quantity }, { shouldFocus: true });
@@ -573,7 +575,11 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
     return (
       <div className={shell}>
         <p className="type-h3">You're registered</p>
-        <p className="text-muted-foreground">Your spot for this event is confirmed.</p>
+        <p className="text-muted-foreground">
+          {emailedTo
+            ? `Your spot is confirmed. We also sent your QR ticket to ${emailedTo}.`
+            : 'Your spot for this event is confirmed.'}
+        </p>
         <Button type="button" disabled>
           <CheckCircle weight="bold" /> You're registered
         </Button>

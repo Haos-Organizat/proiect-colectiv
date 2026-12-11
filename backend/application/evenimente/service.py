@@ -3,9 +3,11 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from backend.application.evenimente.confirmation_email import send_registration_confirmation_email
 from backend.application.evenimente.validator import EvenimentValidator
 from backend.domain.bilet import genereaza_cod_bilet
 from backend.domain.eveniment import Eveniment
+from backend.infrastructure.email_service import send_email
 
 PERIOD_ALIASES: dict[str, str] = {
     "azi": "today",
@@ -108,11 +110,13 @@ class EvenimentService:
         creator_id: int | None = None,
         organizatie_id: int | None = None,
         favorite_repository: Any = None,
+        email_sender: Callable[..., None] | None = None,
     ) -> None:
         self.eveniment_repository = eveniment_repository
         self.creator_id = creator_id
         self.organizatie_id = organizatie_id if organizatie_id is not None else creator_id
         self.favorite_repository = favorite_repository
+        self.email_sender = email_sender
 
     def get_eveniment_by_id(self, event_id: Any, user_id: int | None = None) -> dict[str, Any]:
         if isinstance(event_id, bool):
@@ -355,8 +359,10 @@ class EvenimentService:
         event_id: Any,
         user_id: int,
         genereaza_cod: Callable[[], str] = genereaza_cod_bilet,
+        user_email: str | None = None,
+        user_name: str = "",
     ) -> dict[str, Any]:
-        """Înscrie utilizatorul la eveniment și îi emite biletul, cu un cod unic aleator."""
+        """Înscrie utilizatorul la eveniment, emite biletul și trimite confirmarea pe email."""
         if isinstance(event_id, bool):
             return {"error": "Evenimentul nu a fost găsit.", "code": 404}
         try:
@@ -386,12 +392,25 @@ class EvenimentService:
 
         if rezultat.get("rezultat") == "inscris":
             bilet = rezultat["bilet"]
+            ticket_code = str(bilet.get("code", ""))
+            email_trimis = False
+            if user_email:
+                email_trimis = send_registration_confirmation_email(
+                    to_email=user_email,
+                    event_title=ev.titlu,
+                    event_date=ev.data_ora,
+                    event_location=ev.loc,
+                    ticket_code=ticket_code,
+                    holder_name=user_name,
+                    email_sender=self.email_sender or send_email,
+                )
             return {
                 "bilet": {
                     "id": bilet.get("id"),
-                    "cod": bilet.get("code"),
+                    "cod": ticket_code,
                     "status": bilet.get("status"),
                     "data_inscriere": str(bilet.get("purchased_at", "")),
+                    "email_trimis": email_trimis,
                     "eveniment": {
                         "id": ev.id,
                         "titlu": ev.titlu,
