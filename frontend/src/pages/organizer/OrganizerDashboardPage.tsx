@@ -275,7 +275,8 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
             Cancel this event?
           </p>
           <p className="text-sm text-muted-foreground">
-            Attendees will see that "{e.title}" is cancelled. This cannot be undone.
+            Active ticket holders will be notified by email that "{e.title}" is cancelled. This
+            cannot be undone.
           </p>
           {cancelError && <FormAlert>{cancelError}</FormAlert>}
           <div className="flex flex-wrap gap-2">

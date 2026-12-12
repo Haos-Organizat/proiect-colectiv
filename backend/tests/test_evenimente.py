@@ -453,6 +453,7 @@ def _client_cu_utilizatori(monkeypatch: Any, repo: Any) -> Any:
     monkeypatch.setattr(
         "backend.server.routes.evenimente.EvenimentRepository", lambda _db=None: repo
     )
+    monkeypatch.setattr("backend.server.routes.organizer_edit._repo", lambda: repo)
     monkeypatch.setattr("backend.application.evenimente.service.send_email", lambda **_kwargs: None)
     monkeypatch.setattr(api_index, "supabase_client", None, raising=False)
     monkeypatch.setattr(api_index, "supabase", None, raising=False)
@@ -1085,9 +1086,12 @@ def test_api_inscriere_organizator_propriul_eveniment_si_alt_eveniment(
 
 
 def test_confirmation_email_builder_contains_event_details_qr_png_and_escapes_html() -> None:
+    import struct
+
     from backend.application.evenimente.confirmation_email import (
         TICKET_QR_CID,
         build_registration_confirmation_email,
+        create_ticket_qr,
     )
 
     subject, html_body, text_body, inline_images = build_registration_confirmation_email(
@@ -1114,12 +1118,21 @@ def test_confirmation_email_builder_contains_event_details_qr_png_and_escapes_ht
     assert "UC-7F3K-2Q9M-XH4P" in text_body
     assert "18 DEC 2026, 18:30" in text_body
 
+    # QR-ul trebuie să fie QR standard (nu Micro QR), pentru compatibilitate cu jsQR
+    qr_obj = create_ticket_qr("UC-7F3K-2Q9M-XH4P")
+    assert qr_obj.is_micro is False
+    assert qr_obj.version >= 1
+
     assert len(inline_images) == 1
     qr_img = inline_images[0]
     assert qr_img.cid == TICKET_QR_CID
     assert qr_img.maintype == "image"
     assert qr_img.subtype == "png"
     assert qr_img.content.startswith(b"\x89PNG\r\n\x1a\n")
+    # IHDR width/height: QR standard (>= 21 module) + border 4 pe fiecare parte * scale 8 >= 232px
+    width, height = struct.unpack(">II", qr_img.content[16:24])
+    assert width == height
+    assert width >= (21 + 8) * 8
 
 
 def test_inscriere_trimite_email_automat_cu_qr_si_nu_blocheaza_la_eroare_smtp() -> None:
@@ -1194,3 +1207,364 @@ def test_api_inscriere_trimite_email_confirmare(monkeypatch: Any) -> None:
     assert "Concert de toamnă" in sent[0]["html"]
     assert "Cluj-Napoca" in sent[0]["html"]
     assert sent[0]["inline_images"][0].content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+# --- KAN-55 (#39) Email la modificarea sau anularea evenimentului ---
+
+
+def test_notification_email_helpers_and_builders() -> None:
+    from backend.application.evenimente.notification_emails import (
+        build_event_cancelled_email,
+        build_event_updated_email,
+        datetimes_differ,
+    )
+
+    # Același moment reprezentat în formate ISO diferite nu declanșează email fals
+    assert datetimes_differ("2026-11-14T19:00:00+00:00", "2026-11-14T19:00:00.000Z") is False
+    assert datetimes_differ("2026-11-14T19:00:00+00:00", "2026-11-14T21:00:00+02:00") is False
+    # Ora sau data diferită -> True
+    assert datetimes_differ("2026-11-14T19:00:00+00:00", "2026-11-14T20:00:00+00:00") is True
+    assert datetimes_differ("2026-11-14T19:00:00+00:00", "2026-11-15T19:00:00+00:00") is True
+
+    subject, html_body, text_body = build_event_updated_email(
+        event_title="Campus <script>Night</script>",
+        old_date="2026-11-14T17:00:00+00:00",
+        new_date="2026-11-15T18:30:00+00:00",
+        old_location="Room A <Old>, Cluj",
+        new_location="Main Hall, Cluj",
+        date_changed=True,
+        location_changed=True,
+        recipient_name="Ana <b>Pop</b>",
+    )
+
+    assert "Event updated:" in subject
+    assert "<script>" not in html_body
+    assert "&lt;script&gt;" in html_body
+    assert "&lt;Old&gt;" in html_body
+    assert "Main Hall, Cluj" in html_body
+    assert "Room A <Old>, Cluj -> Main Hall, Cluj" in text_body
+    assert "14 NOV 2026" in text_body
+    assert "15 NOV 2026" in text_body
+
+    cancel_subj, cancel_html, cancel_text = build_event_cancelled_email(
+        event_title="Demo <Day>",
+        event_date="2026-11-14T17:00:00+00:00",
+        event_location="FSEGA, Cluj-Napoca",
+        recipient_name="Ion",
+    )
+    assert "Event cancelled:" in cancel_subj
+    assert "Demo &lt;Day&gt;" in cancel_html
+    assert "FSEGA, Cluj-Napoca" in cancel_html
+    assert "cancelled" in cancel_text.lower()
+    assert "FSEGA, Cluj-Napoca" in cancel_text
+
+
+def test_update_eveniment_emails_on_schedule_or_location_change_only() -> None:
+    initial_dt = (datetime.now() + timedelta(days=10)).replace(
+        hour=18, minute=0, second=0, microsecond=0
+    )
+    initial_iso_utc = initial_dt.strftime("%Y-%m-%dT%H:%M:%S+00:00")
+    initial_iso_z = initial_dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    new_iso_utc = (initial_dt + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+
+    repo = _repo(
+        Eveniment(
+            id=None,
+            titlu="Tech Meetup",
+            descriere="Descriere initiala.",
+            categorie="IT",
+            data_ora=initial_iso_utc,
+            loc="FSEGA Room 1, Cluj-Napoca",
+            numar_locuri=100,
+            organizatie_id=3,
+            creator_id=3,
+            status="activ",
+        )
+    )
+    repo.add_inscriere(
+        {
+            "event_id": 1,
+            "user_id": 10,
+            "status": "activa",
+            "users": {"email": "activ1@ubbcluj.ro", "first_name": "Ana", "last_name": "Pop"},
+        }
+    )
+    repo.add_inscriere(
+        {
+            "event_id": 1,
+            "user_id": 11,
+            "status": "activa",
+            "users": {"email": "activ2@ubbcluj.ro", "first_name": "Ion", "last_name": "Ionescu"},
+        }
+    )
+    repo.add_inscriere(
+        {
+            "event_id": 1,
+            "user_id": 12,
+            "status": "anulata",
+            "users": {"email": "renuntat@ubbcluj.ro", "first_name": "Radu", "last_name": "Test"},
+        }
+    )
+
+    sent: list[dict[str, Any]] = []
+    service = EvenimentService(repo, email_sender=lambda **kwargs: sent.append(kwargs))
+
+    # 1. Modificare doar descriere (chiar cu data_ora retrimisă în alt format ISO echivalent) -> 0 emailuri
+    res_desc = service.update_eveniment(
+        event_id=1,
+        data={"descriere": "Descriere noua actualizata.", "data_ora": initial_iso_z},
+        user_id=3,
+        user_role="organizator",
+    )
+    assert res_desc["code"] == 200
+    assert sent == []
+
+    # 2. Modificare doar titlu și capacitate -> 0 emailuri
+    res_meta = service.update_eveniment(
+        event_id=1,
+        data={"titlu": "Tech Meetup 2026", "numar_locuri": 120},
+        user_id=3,
+        user_role="organizator",
+    )
+    assert res_meta["code"] == 200
+    assert sent == []
+
+    # 3. Modificare doar locație -> trimite doar celor 2 participanți activi (NU celui cu status="anulata")
+    res_loc = service.update_eveniment(
+        event_id=1,
+        data={"loc": "Central Park Pavilion, Cluj-Napoca"},
+        user_id=3,
+        user_role="organizator",
+    )
+    assert res_loc["code"] == 200
+    assert [m["to"] for m in sent] == ["activ1@ubbcluj.ro", "activ2@ubbcluj.ro"]
+    assert "FSEGA Room 1, Cluj-Napoca" in sent[0]["text"]
+    assert "Central Park Pavilion, Cluj-Napoca" in sent[0]["text"]
+    assert "FSEGA Room 1, Cluj-Napoca" in sent[0]["html"]
+    assert "Central Park Pavilion, Cluj-Napoca" in sent[0]["html"]
+
+    # 4. Modificare dată/oră și locație simultan -> un singur email per participant activ, cu ambele modificări
+    sent.clear()
+    res_both = service.update_eveniment(
+        event_id=1,
+        data={"data_ora": new_iso_utc, "loc": "Auditorium Maximum, Cluj-Napoca"},
+        user_id=3,
+        user_role="organizator",
+    )
+    assert res_both["code"] == 200
+    assert [m["to"] for m in sent] == ["activ1@ubbcluj.ro", "activ2@ubbcluj.ro"]
+    assert "Central Park Pavilion, Cluj-Napoca" in sent[0]["text"]
+    assert "Auditorium Maximum, Cluj-Napoca" in sent[0]["text"]
+    assert "Date and time:" in sent[0]["text"]
+
+
+def test_anulare_eveniment_emails_active_only_and_is_non_blocking() -> None:
+    from backend.infrastructure.email_service import EmailConfigError, EmailDeliveryError
+
+    repo = _repo(_eveniment(_viitor(), creator_id=3), _eveniment(_viitor(), creator_id=3))
+    for event_id in (1, 2):
+        repo.add_inscriere(
+            {
+                "event_id": event_id,
+                "user_id": 10,
+                "status": "activa",
+                "email": "primul@ubbcluj.ro",
+                "name": "Primul",
+            }
+        )
+        repo.add_inscriere(
+            {
+                "event_id": event_id,
+                "user_id": 11,
+                "status": "activa",
+                "email": "aldoilea@ubbcluj.ro",
+                "name": "Al Doilea",
+            }
+        )
+        repo.add_inscriere(
+            {
+                "event_id": event_id,
+                "user_id": 12,
+                "status": "anulata",
+                "email": "renuntat@ubbcluj.ro",
+                "name": "Renuntat",
+            }
+        )
+
+    # 1. Eroare SMTP pe primul destinatar nu oprește livrarea către al doilea și nu blochează 200
+    delivered: list[str] = []
+
+    def flaky_sender(**kwargs: Any) -> None:
+        if kwargs["to"] == "primul@ubbcluj.ro":
+            raise EmailDeliveryError("Temporary SMTP error")
+        delivered.append(kwargs["to"])
+
+    service = EvenimentService(repo, email_sender=flaky_sender)
+    res1 = service.anuleaza_eveniment(1, user_id=3, user_role="organizator")
+    assert res1["code"] == 200
+    assert res1["eveniment"]["status"] == "anulat"
+    assert delivered == ["aldoilea@ubbcluj.ro"]
+
+    # 2. Anulare prin PATCH {status: "cancelled"} + EmailConfigError -> oprește imediat după prima încercare și tot întoarce 200
+    attempts = 0
+
+    def unconfigured_sender(**_kwargs: Any) -> None:
+        nonlocal attempts
+        attempts += 1
+        raise EmailConfigError("Missing SMTP_USER")
+
+    service_unconfigured = EvenimentService(repo, email_sender=unconfigured_sender)
+    res2 = service_unconfigured.update_eveniment(
+        event_id=2,
+        data={"status": "cancelled"},
+        user_id=3,
+        user_role="organizator",
+    )
+    assert res2["code"] == 200
+    assert res2["eveniment"]["status"] == "anulat"
+    assert attempts == 1
+
+
+def test_api_edit_and_cancel_dispatch_notification_emails(monkeypatch: Any) -> None:
+    initial_iso = (
+        (datetime.now() + timedelta(days=12))
+        .replace(hour=16, minute=0, second=0, microsecond=0)
+        .strftime("%Y-%m-%dT%H:%M:%S+00:00")
+    )
+    new_iso = (
+        (datetime.now() + timedelta(days=13))
+        .replace(hour=19, minute=0, second=0, microsecond=0)
+        .strftime("%Y-%m-%dT%H:%M:%S+00:00")
+    )
+
+    repo = _repo(
+        Eveniment(
+            id=None,
+            titlu="AI Workshop",
+            descriere="Descriere initiala.",
+            categorie="IT",
+            data_ora=initial_iso,
+            loc="Room 101, Cluj-Napoca",
+            numar_locuri=50,
+            organizatie_id=3,
+            creator_id=3,
+            status="activ",
+        )
+    )
+    repo.add_inscriere(
+        {
+            "event_id": 1,
+            "user_id": 2,
+            "status": "activa",
+            "users": {"email": "student@ubbcluj.ro", "first_name": "Test", "last_name": "Student"},
+        }
+    )
+    repo.add_inscriere(
+        {
+            "event_id": 1,
+            "user_id": 99,
+            "status": "anulata",
+            "users": {"email": "cancelled@ubbcluj.ro", "first_name": "Gone", "last_name": "User"},
+        }
+    )
+
+    client = _client_cu_utilizatori(monkeypatch, repo)
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        "backend.application.evenimente.service.send_email",
+        lambda **kwargs: sent.append(kwargs),
+    )
+
+    _login(client, "org@ubbcluj.ro")
+
+    # Modificare doar descriere -> niciun email
+    res_desc = client.patch(
+        "/api/organizer/events/1",
+        json={"description": "Doar o descriere noua."},
+    )
+    assert res_desc.status_code == 200
+    assert sent == []
+
+    # Modificare dată și locație -> email cu valorile vechi și noi doar participantului activ
+    res_edit = client.patch(
+        "/api/organizer/events/1",
+        json={"startsAt": new_iso, "venue": "Room 202", "city": "Cluj-Napoca"},
+    )
+    assert res_edit.status_code == 200
+    assert [m["to"] for m in sent] == ["student@ubbcluj.ro"]
+    assert "Room 101, Cluj-Napoca" in sent[0]["text"]
+    assert "Room 202, Cluj-Napoca" in sent[0]["text"]
+
+    # Anulare eveniment -> email de anulare doar participantului activ
+    sent.clear()
+    res_cancel = client.post("/api/evenimente/1/anulare")
+    assert res_cancel.status_code == 200
+    assert [m["to"] for m in sent] == ["student@ubbcluj.ro"]
+    assert "Event cancelled:" in sent[0]["subject"]
+
+
+def test_repository_get_participanti_activi_queries_supabase_and_deduplicates() -> None:
+    from backend.infrastructure.evenimente_repository import EvenimentRepository
+
+    captured: dict[str, Any] = {}
+
+    class FakeQuery:
+        def select(self, cols: str) -> "FakeQuery":
+            captured["select"] = cols
+            return self
+
+        def eq(self, col: str, val: Any) -> "FakeQuery":
+            captured["eq"] = (col, val)
+            return self
+
+        def in_(self, col: str, vals: list[str]) -> "FakeQuery":
+            captured["in_"] = (col, vals)
+            return self
+
+        def execute(self) -> Any:
+            class Resp:
+                def __init__(self) -> None:
+                    self.data = [
+                        {
+                            "user_id": 1,
+                            "status": "activa",
+                            "users": {
+                                "first_name": "Ana",
+                                "last_name": "Pop",
+                                "email": "Ana@ubbcluj.ro",
+                            },
+                        },
+                        {
+                            "user_id": 1,
+                            "status": "activa",
+                            "users": {
+                                "first_name": "Ana",
+                                "last_name": "Pop",
+                                "email": "ana@ubbcluj.ro",
+                            },
+                        },
+                        {
+                            "user_id": 2,
+                            "status": "anulata",
+                            "users": {
+                                "first_name": "Ion",
+                                "last_name": "Renuntat",
+                                "email": "ion@ubbcluj.ro",
+                            },
+                        },
+                    ]
+
+            return Resp()
+
+    class FakeSupabase:
+        def table(self, name: str) -> FakeQuery:
+            captured["table"] = name
+            return FakeQuery()
+
+    repo = EvenimentRepository(FakeSupabase())
+    participanti = repo.get_participanti_activi(42)
+
+    assert captured["table"] == "tickets"
+    assert captured["eq"] == ("event_id", 42)
+    assert captured["in_"] == ("status", ["activa", "folosita", "utilizata"])
+    assert participanti == [{"email": "Ana@ubbcluj.ro", "name": "Ana Pop"}]

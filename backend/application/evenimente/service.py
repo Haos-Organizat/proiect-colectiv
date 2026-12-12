@@ -4,6 +4,12 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.application.evenimente.confirmation_email import send_registration_confirmation_email
+from backend.application.evenimente.notification_emails import (
+    datetimes_differ,
+    locations_differ,
+    send_event_cancelled_emails,
+    send_event_updated_emails,
+)
 from backend.application.evenimente.validator import EvenimentValidator
 from backend.domain.bilet import genereaza_cod_bilet
 from backend.domain.eveniment import Eveniment
@@ -117,6 +123,12 @@ class EvenimentService:
         self.organizatie_id = organizatie_id if organizatie_id is not None else creator_id
         self.favorite_repository = favorite_repository
         self.email_sender = email_sender
+
+    def _get_participanti_activi(self, event_id: int) -> list[dict[str, str]]:
+        fn = getattr(self.eveniment_repository, "get_participanti_activi", None)
+        if not callable(fn):
+            return []
+        return list(fn(int(event_id)))
 
     def get_eveniment_by_id(self, event_id: Any, user_id: int | None = None) -> dict[str, Any]:
         if isinstance(event_id, bool):
@@ -462,6 +474,15 @@ class EvenimentService:
         actualizat = self.eveniment_repository.update_status(parsed_id, "anulat")
         if actualizat is None:
             return {"error": "Evenimentul nu a putut fi anulat.", "code": 500}
+
+        participanti = self._get_participanti_activi(parsed_id)
+        send_event_cancelled_emails(
+            participants=participanti,
+            event_title=actualizat.titlu,
+            event_date=actualizat.data_ora,
+            event_location=actualizat.loc,
+            email_sender=self.email_sender or send_email,
+        )
         return {"eveniment": actualizat.to_dict(), "code": 200}
 
     def update_eveniment(
@@ -493,9 +514,21 @@ class EvenimentService:
         if not is_cancel_only and ev.data_ora and self._este_trecut(str(ev.data_ora)):
             return {"error": "Evenimentele trecute nu se mai pot edita.", "code": 400}
 
+        old_data_ora = str(ev.data_ora or "")
+        old_loc = str(ev.loc or "")
+        old_status = str(ev.status or "")
+
         if is_cancel_only:
             ev.status = "anulat"
             self.eveniment_repository.update(ev)
+            participanti = self._get_participanti_activi(event_id)
+            send_event_cancelled_emails(
+                participants=participanti,
+                event_title=ev.titlu,
+                event_date=old_data_ora,
+                event_location=old_loc,
+                email_sender=self.email_sender or send_email,
+            )
             return {"eveniment": ev.to_dict(), "code": 200}
 
         venue = data.get("venue")
@@ -585,4 +618,31 @@ class EvenimentService:
             )
 
         updated_ev = self.eveniment_repository.update(ev)
+
+        if updated_ev.status == "anulat" and old_status != "anulat":
+            participanti = self._get_participanti_activi(event_id)
+            send_event_cancelled_emails(
+                participants=participanti,
+                event_title=updated_ev.titlu,
+                event_date=updated_ev.data_ora,
+                event_location=updated_ev.loc,
+                email_sender=self.email_sender or send_email,
+            )
+        else:
+            date_changed = datetimes_differ(old_data_ora, updated_ev.data_ora)
+            location_changed = locations_differ(old_loc, updated_ev.loc)
+            if date_changed or location_changed:
+                participanti = self._get_participanti_activi(event_id)
+                send_event_updated_emails(
+                    participants=participanti,
+                    event_title=updated_ev.titlu,
+                    old_date=old_data_ora,
+                    new_date=updated_ev.data_ora,
+                    old_location=old_loc,
+                    new_location=updated_ev.loc,
+                    date_changed=date_changed,
+                    location_changed=location_changed,
+                    email_sender=self.email_sender or send_email,
+                )
+
         return {"eveniment": updated_ev.to_dict(), "code": 200}

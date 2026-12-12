@@ -63,9 +63,14 @@ def format_event_datetime(data_ora: str) -> str:
     return f"{weekday} {dt.day} {month} {dt.year}, {dt:%H:%M}"
 
 
+def create_ticket_qr(ticket_code: str) -> segno.QRCode:
+    """Create a standard (non-Micro) QR code so browser scanners like jsQR decode it reliably."""
+    return segno.make(ticket_code, error="m", micro=False)
+
+
 def generate_ticket_qr_png(ticket_code: str) -> bytes:
-    """Generate a high-contrast black-on-white QR code PNG for door scanning."""
-    qr = segno.make(ticket_code, error="m")
+    """Generate a high-contrast black-on-white standard QR code PNG for door scanning."""
+    qr = create_ticket_qr(ticket_code)
     buffer = io.BytesIO()
     qr.save(buffer, kind="png", scale=8, border=4, dark="#0B0A09", light="#FFFFFF")
     return buffer.getvalue()

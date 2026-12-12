@@ -158,7 +158,8 @@ No body. Cancels the event: its status becomes `anulat`.
 - Allowed for the event's creator and for admins. An event that already took place, or is already cancelled, cannot be cancelled.
 - **200** the event, with `"status": "anulat"`. **401** logged out, **403** not an organizer or admin, or not the creator of this event, **404** unknown id, **409** the event already took place or is already cancelled. Errors look like `{ "error": "..." }`.
 - A cancelled event no longer appears in `GET /api/evenimente`, but `GET /api/evenimente/{id}` still returns it, with `"status": "anulat"`, so its page can show that it is cancelled.
-- Attendees are not emailed yet (see #39).
+- Active registered participants (excluding those who cancelled their registration) are automatically emailed a cancellation notice (KAN-55 / #39). Email delivery is non-blocking: SMTP errors are logged without failing the cancellation.
+- Updating an event (`PATCH /api/organizer/events/{id}` or `PATCH /api/evenimente/{id}`) also emails active participants with old and new values when date, time, or location changes (or sends a cancellation notice if `status` becomes `cancelled` / `anulat`), and sends no email for description-only or non-schedule/non-location edits.
 
 ---
 
