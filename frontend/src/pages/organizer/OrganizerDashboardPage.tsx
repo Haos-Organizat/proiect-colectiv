@@ -2,6 +2,7 @@ import {
   ArrowSquareOut,
   ChartBar,
   CheckCircle,
+  PaperPlaneTilt,
   PencilSimple,
   Plus,
   Prohibit,
@@ -160,11 +161,29 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
   const status = STATUS[e.status];
   const isPast = new Date(e.startsAt) < new Date();
   const isCancelled = e.status === 'cancelled';
+  const isDraft = e.status === 'draft';
   const canEdit = !isPast && !isCancelled;
   const canCancel = !isPast && !isCancelled;
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+
+  const handlePublish = async () => {
+    setPublishing(true);
+    setPublishError(null);
+    try {
+      await organizerApi.updateEvent(e.id, { status: 'published' });
+      refetch();
+    } catch (err) {
+      setPublishError(
+        err instanceof ApiError ? err.message : 'Evenimentul nu a putut fi publicat.',
+      );
+    } finally {
+      setPublishing(false);
+    }
+  };
 
   const handleCancel = async () => {
     setCancelling(true);
@@ -217,6 +236,12 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 sm:flex-col">
+        {/* Publică (doar ciornele) */}
+        {isDraft && !isPast && (
+          <Button size="sm" className="flex-1" onClick={handlePublish} disabled={publishing}>
+            <PaperPlaneTilt /> {publishing ? 'Publishing' : 'Publish'}
+          </Button>
+        )}
         {/* Vezi */}
         {e.status === 'published' && (
           <Button variant="ghost" size="sm" asChild className="flex-1">
@@ -234,16 +259,18 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
           </Button>
         )}
         {/* Participanți */}
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex-1"
-          onClick={() => navigate(`/organizer/events/${e.id}/participants`)}
-        >
-          <Users /> Participants
-        </Button>
+        {!isDraft && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1"
+            onClick={() => navigate(`/organizer/events/${e.id}/participants`)}
+          >
+            <Users /> Participants
+          </Button>
+        )}
         {/* Scan tickets */}
-        {!isCancelled && (
+        {!isCancelled && !isDraft && (
           <Button variant="secondary" size="sm" asChild className="flex-1">
             <Link to={`/organizer/events/${e.id}/scan`}>
               <QrCode /> Scan tickets
@@ -265,6 +292,11 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
           </Button>
         )}
       </div>
+      {publishError && (
+        <div className="sm:col-span-3">
+          <FormAlert>{publishError}</FormAlert>
+        </div>
+      )}
       {confirmingCancel && (
         <div
           role="alertdialog"

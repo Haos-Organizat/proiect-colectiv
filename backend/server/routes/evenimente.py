@@ -105,7 +105,9 @@ def get_eveniment_details(event_id: str) -> tuple[Any, int]:
         creator_id=user_id,
         favorite_repository=fav_repo,
     )
-    result = service.get_eveniment_by_id(event_id, user_id=user_id)
+    result = service.get_eveniment_by_id(
+        event_id, user_id=user_id, user_role=getattr(current_user, "role", None)
+    )
 
     if "error" in result:
         return jsonify({"error": result["error"]}), int(result["code"])

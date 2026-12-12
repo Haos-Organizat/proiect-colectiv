@@ -287,7 +287,9 @@ export function EventDetailPage() {
             <h1 className="type-h1">{e.title}</h1>
             <p className="text-muted-foreground">by {e.organizer.name}</p>
             <div className="grid justify-items-start gap-3 pt-2">
-              <FavoriteButton event={favoriteSummary} variant="button" />
+              {String(e.status) !== 'ciorna' && (
+                <FavoriteButton event={favoriteSummary} variant="button" />
+              )}
               {favoriteError && <FormAlert>{favoriteError}</FormAlert>}
             </div>
           </div>
@@ -316,7 +318,11 @@ export function EventDetailPage() {
           </div>
         </div>
         <aside className="grid gap-4 md:sticky md:top-24 md:self-start">
-          <PurchaseCard event={e} />
+          {String(e.status) === 'ciorna' ? (
+            <DraftNotice eventId={e.id} />
+          ) : (
+            <PurchaseCard event={e} />
+          )}
           {canCancel && <CancelEventSection event={e} onCancelled={() => setCancelledId(e.id)} />}
         </aside>
       </div>
@@ -367,6 +373,25 @@ function Fact({ icon: Icon, label, value }: { icon: typeof MapPin; label: string
         {label}
       </dt>
       <dd className="font-mono font-medium">{value}</dd>
+    </div>
+  );
+}
+
+/** Shown instead of registration while the event is a draft (only its creator and admins see it). */
+function DraftNotice({ eventId }: { eventId: string }) {
+  return (
+    <div
+      role="status"
+      className="grid gap-5 rounded-[16px] border border-border bg-card p-5 text-card-foreground"
+    >
+      <p className="type-h3">Ciornă</p>
+      <p className="text-muted-foreground">
+        This event is a draft. Visitors can&apos;t see it and nobody can register yet. Publish it
+        when it&apos;s ready.
+      </p>
+      <Button variant="outline" asChild>
+        <Link to={`/organizer/events/${encodeURIComponent(eventId)}/edit`}>Edit draft</Link>
+      </Button>
     </div>
   );
 }
