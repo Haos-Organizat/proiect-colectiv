@@ -150,13 +150,20 @@ def inscriere_eveniment(event_id: str) -> tuple[Any, int]:
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
     service = EvenimentService(eveniment_repository=EvenimentRepository(supabase_obj))
 
-    result = service.inscrie(event_id, user_id=int(current_user.id))
+    titular = f"{getattr(current_user, 'first_name', '')} {getattr(current_user, 'last_name', '')}".strip()
+    user_email = getattr(current_user, "email", None)
+    result = service.inscrie(
+        event_id,
+        user_id=int(current_user.id),
+        user_email=user_email,
+        user_name=titular,
+    )
     if "error" in result:
         return jsonify({"error": result["error"]}), int(result["code"])
 
     bilet = result["bilet"]
-    bilet["titular"] = f"{current_user.first_name} {current_user.last_name}".strip()
-    bilet["email"] = current_user.email
+    bilet["titular"] = titular
+    bilet["email"] = user_email
     return jsonify(bilet), int(result["code"])
 
 

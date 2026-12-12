@@ -13,6 +13,7 @@ from backend.infrastructure.email_service import (
     EmailDeliveryError,
     EmailService,
     EmailValidationError,
+    InlineImage,
     send_email,
 )
 
@@ -247,3 +248,83 @@ def test_network_error_raises_delivery_error(caplog: pytest.LogCaptureFixture) -
 
     assert SECRET_PASS not in str(exc_info.value)
     assert SECRET_PASS not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# 4. Inline images (CID attachments for HTML emails, e.g. QR codes)
+# ---------------------------------------------------------------------------
+
+
+def test_send_email_with_inline_image_builds_multipart_related() -> None:
+    factory, server = _mock_smtp_factory()
+    service = EmailService(config=EmailConfig.from_env(_valid_env()), smtp_factory=factory)
+    fake_png = b"\x89PNG\r\n\x1a\nFAKEPNGDATA"
+
+    service.send_email(
+        to="student@stud.ubbcluj.ro",
+        subject="Your ticket",
+        html='<p>Ticket:</p><img src="cid:ticket-qr" />',
+        text="Ticket code: UC-1234",
+        inline_images=[InlineImage(cid="ticket-qr", content=fake_png, filename="ticket.png")],
+    )
+
+    sent_msg = server.send_message.call_args.args[0]
+    assert sent_msg.get_content_type() == "multipart/alternative"
+    top_parts = list(sent_msg.iter_parts())
+    assert top_parts[0].get_content_type() == "text/plain"
+    assert top_parts[1].get_content_type() == "multipart/related"
+    related_parts = list(top_parts[1].iter_parts())
+    assert related_parts[0].get_content_type() == "text/html"
+    assert related_parts[1].get_content_type() == "image/png"
+    assert related_parts[1]["Content-ID"] == "<ticket-qr>"
+    assert related_parts[1].get_payload(decode=True) == fake_png
+
+
+def test_send_email_inline_images_validation() -> None:
+    factory, _server = _mock_smtp_factory()
+    service = EmailService(config=EmailConfig.from_env(_valid_env()), smtp_factory=factory)
+
+    with pytest.raises(EmailValidationError, match="require 'html'"):
+        service.send_email(
+            to="student@stud.ubbcluj.ro",
+            subject="Text only",
+            text="Plain text",
+            inline_images=[InlineImage(cid="qr", content=b"123")],
+        )
+
+    with pytest.raises(EmailValidationError, match="non-empty bytes"):
+        service.send_email(
+            to="student@stud.ubbcluj.ro",
+            subject="Empty image",
+            html="<img src='cid:qr' />",
+            inline_images=[InlineImage(cid="qr", content=b"")],
+        )
+
+    with pytest.raises(EmailValidationError, match="cid"):
+        service.send_email(
+            to="student@stud.ubbcluj.ro",
+            subject="Missing cid",
+            html="<img src='cid:qr' />",
+            inline_images=[InlineImage(cid="   ", content=b"123")],
+        )
+
+
+def test_send_email_html_only_with_inline_image() -> None:
+    factory, server = _mock_smtp_factory()
+    service = EmailService(config=EmailConfig.from_env(_valid_env()), smtp_factory=factory)
+    fake_png = b"\x89PNG\r\n\x1a\nHTMLONLY"
+
+    service.send_email(
+        to="student@stud.ubbcluj.ro",
+        subject="HTML only ticket",
+        html='<img src="cid:qr-only" />',
+        inline_images=[InlineImage(cid="qr-only", content=fake_png)],
+    )
+
+    sent_msg = server.send_message.call_args.args[0]
+    assert sent_msg.get_content_type() == "multipart/related"
+    parts = list(sent_msg.iter_parts())
+    assert parts[0].get_content_type() == "text/html"
+    assert parts[1].get_content_type() == "image/png"
+    assert parts[1]["Content-ID"] == "<qr-only>"
+    assert parts[1].get_payload(decode=True) == fake_png

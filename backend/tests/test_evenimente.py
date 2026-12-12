@@ -1082,6 +1082,133 @@ def test_api_inscriere_organizator_propriul_eveniment_si_alt_eveniment(
     assert len(repo.get_inscrieri_by_eveniment(2)) == 1
 
 
+# --- KAN-54 (#38) Email de confirmare înscriere cu bilet și QR ---
+
+
+def test_confirmation_email_builder_contains_event_details_qr_png_and_escapes_html() -> None:
+    import struct
+
+    from backend.application.evenimente.confirmation_email import (
+        TICKET_QR_CID,
+        build_registration_confirmation_email,
+        create_ticket_qr,
+    )
+
+    subject, html_body, text_body, inline_images = build_registration_confirmation_email(
+        event_title='Hackathon <AI> & "Cloud"',
+        event_date="2026-12-18T18:30:00+02:00",
+        event_location="FSEGA, Cluj-Napoca",
+        ticket_code="UC-7F3K-2Q9M-XH4P",
+        holder_name="Ana <Student>",
+    )
+
+    assert 'Hackathon <AI> & "Cloud"' in subject
+    assert f'src="cid:{TICKET_QR_CID}"' in html_body
+    assert "Hackathon &lt;AI&gt; &amp; &quot;Cloud&quot;" in html_body
+    assert "Ana &lt;Student&gt;" in html_body
+    assert "FSEGA, Cluj-Napoca" in html_body
+    assert "UC-7F3K-2Q9M-XH4P" in html_body
+    assert "18 DEC 2026, 18:30" in html_body
+    # Reguli de brand: fără em-dash și fără caracter bullet U+2022
+    assert "\u2014" not in html_body and "\u2022" not in html_body
+    assert "\u2014" not in text_body and "\u2022" not in text_body
+
+    assert 'Hackathon <AI> & "Cloud"' in text_body
+    assert "FSEGA, Cluj-Napoca" in text_body
+    assert "UC-7F3K-2Q9M-XH4P" in text_body
+    assert "18 DEC 2026, 18:30" in text_body
+
+    # QR-ul trebuie să fie QR standard (nu Micro QR), pentru compatibilitate cu jsQR
+    qr_obj = create_ticket_qr("UC-7F3K-2Q9M-XH4P")
+    assert qr_obj.is_micro is False
+    assert qr_obj.version >= 1
+
+    assert len(inline_images) == 1
+    qr_img = inline_images[0]
+    assert qr_img.cid == TICKET_QR_CID
+    assert qr_img.maintype == "image"
+    assert qr_img.subtype == "png"
+    assert qr_img.content.startswith(b"\x89PNG\r\n\x1a\n")
+    # IHDR width/height: QR standard (>= 21 module) + border 4 pe fiecare parte * scale 8 >= 232px
+    width, height = struct.unpack(">II", qr_img.content[16:24])
+    assert width == height
+    assert width >= (21 + 8) * 8
+
+
+def test_inscriere_trimite_email_automat_cu_qr_si_nu_blocheaza_la_eroare_smtp() -> None:
+    from backend.infrastructure.email_service import EmailDeliveryError
+
+    sent_emails: list[dict[str, Any]] = []
+
+    def fake_sender(**kwargs: Any) -> None:
+        sent_emails.append(kwargs)
+
+    repo = _repo(_eveniment(_viitor(), creator_id=3))
+    service = EvenimentService(repo, email_sender=fake_sender)
+
+    # 1. Înscriere reușită -> trimite automat email cu detaliile și QR PNG
+    res = service.inscrie(
+        1,
+        user_id=2,
+        user_email="student@ubbcluj.ro",
+        user_name="Maria Popescu",
+    )
+    assert res["code"] == 201
+    assert res["bilet"]["email_trimis"] is True
+    assert len(sent_emails) == 1
+    msg = sent_emails[0]
+    assert msg["to"] == "student@ubbcluj.ro"
+    assert "Concert de toamnă" in msg["subject"]
+    assert "Cluj-Napoca" in msg["html"]
+    assert res["bilet"]["cod"] in msg["html"]
+    assert res["bilet"]["cod"] in msg["text"]
+    assert len(msg["inline_images"]) == 1
+    assert msg["inline_images"][0].content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    # 2. Înscriere respinsă (deja înscris sau organizator) -> NU se trimite email
+    assert service.inscrie(1, user_id=2, user_email="student@ubbcluj.ro")["code"] == 409
+    assert service.inscrie(1, user_id=3, user_email="org@ubbcluj.ro")["code"] == 403
+    assert len(sent_emails) == 1
+
+    # 3. Eroare SMTP -> înscrierea reușește (201) și biletul este returnat, email_trimis=False
+    def failing_sender(**_kwargs: Any) -> None:
+        raise EmailDeliveryError("SMTP temporary error")
+
+    service_failing = EvenimentService(repo, email_sender=failing_sender)
+    res_fail_email = service_failing.inscrie(
+        1,
+        user_id=5,
+        user_email="alt.student@ubbcluj.ro",
+        user_name="Ion Pop",
+    )
+    assert res_fail_email["code"] == 201
+    assert res_fail_email["bilet"]["cod"].startswith("UC-")
+    assert res_fail_email["bilet"]["email_trimis"] is False
+
+
+def test_api_inscriere_trimite_email_confirmare(monkeypatch: Any) -> None:
+    sent: list[dict[str, Any]] = []
+    repo = _repo(_eveniment(_viitor(), creator_id=3))
+    client = _client_cu_utilizatori(monkeypatch, repo)
+    monkeypatch.setattr(
+        "backend.application.evenimente.service.send_email",
+        lambda **kwargs: sent.append(kwargs),
+    )
+
+    _login(client, "student@ubbcluj.ro")
+    res = client.post("/api/evenimente/1/inscriere")
+
+    assert res.status_code == 201
+    body = res.get_json()
+    assert body["email_trimis"] is True
+    assert len(sent) == 1
+    assert sent[0]["to"] == "student@ubbcluj.ro"
+    assert body["cod"] in sent[0]["html"]
+    assert "Concert de toamnă" in sent[0]["html"]
+    assert "Cluj-Napoca" in sent[0]["html"]
+    assert sent[0]["inline_images"][0].content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
 # --- KAN-55 (#39) Email la modificarea sau anularea evenimentului ---
 
 
