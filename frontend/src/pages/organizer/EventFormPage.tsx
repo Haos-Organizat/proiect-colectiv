@@ -470,9 +470,12 @@ function EventForm({ event }: { event?: OrganizerEvent }) {
               <Prohibit /> {submitting === 'cancel' ? 'Cancelling' : 'Cancel event'}
             </Button>
           )}
-          <Button type="button" variant="outline" onClick={save('draft')} disabled={busy}>
-            <FloppyDisk /> {submitting === 'draft' ? 'Saving' : 'Save draft'}
-          </Button>
+          {/* A published event with registrations can't go back to draft (KAN-71). */}
+          {(!event || event.status === 'draft' || event.ticketsSold === 0) && (
+            <Button type="button" variant="outline" onClick={save('draft')} disabled={busy}>
+              <FloppyDisk /> {submitting === 'draft' ? 'Saving' : 'Save draft'}
+            </Button>
+          )}
           <Button type="submit" disabled={busy}>
             <PaperPlaneTilt />{' '}
             {submitting === 'published'

@@ -79,6 +79,7 @@ def _ticket_repo() -> TicketRepository:
 _STATUS_MAP = {
     "activ": "published",
     "draft": "draft",
+    "ciorna": "draft",
     "anulat": "cancelled",
     "cancelled": "cancelled",
     "published": "published",
