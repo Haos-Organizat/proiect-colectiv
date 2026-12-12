@@ -13,10 +13,13 @@ class EvenimentRepository:
 
     TABLE = "events"
 
+    ACTIVE_TICKET_STATUSES = ("activa", "folosita", "utilizata")
+
     def __init__(self, supabase_client: Any = None) -> None:
         self.supabase = supabase_client
         self._local_storage: list[Eveniment] = []
         self._local_inscrieri: list[dict[str, Any]] = []
+        self._local_users: dict[int, dict[str, str]] = {}
 
     @staticmethod
     def to_row(eveniment: Eveniment) -> dict[str, Any]:
@@ -94,6 +97,10 @@ class EvenimentRepository:
     def add_inscriere(self, inscriere: dict[str, Any]) -> None:
         self._local_inscrieri.append(inscriere)
 
+    def add_local_user(self, user_id: int, email: str, name: str = "") -> None:
+        """In-memory user directory for tests without Supabase."""
+        self._local_users[int(user_id)] = {"email": email.strip(), "name": name.strip()}
+
     def inscrie(self, event_id: int, user_id: int, cod: str) -> dict[str, Any]:
         """Creează biletul unui participant, atomic.
 
@@ -150,6 +157,64 @@ class EvenimentRepository:
             for i in self._local_inscrieri
             if i.get("event_id") == int(event_id) or i.get("eveniment_id") == int(event_id)
         ]
+
+    def get_participanti_activi(self, event_id: int) -> list[dict[str, str]]:
+        """Return deduplicated active ticket holders ({email, name}) excluding cancelled tickets."""
+        rows: list[dict[str, Any]]
+        if self.supabase is not None:
+            response = (
+                self.supabase.table("tickets")
+                .select("user_id, status, users(first_name, last_name, email)")
+                .eq("event_id", int(event_id))
+                .in_("status", list(self.ACTIVE_TICKET_STATUSES))
+                .execute()
+            )
+            rows = list(getattr(response, "data", None) or [])
+        else:
+            rows = self.get_inscrieri_by_eveniment(event_id)
+
+        participanti: list[dict[str, str]] = []
+        seen_emails: set[str] = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            status = str(row.get("status", "")).strip().lower()
+            if status not in self.ACTIVE_TICKET_STATUSES:
+                continue
+
+            user_info = row.get("users") if isinstance(row.get("users"), dict) else None
+            email = ""
+            name = ""
+            if user_info is not None:
+                email = str(user_info.get("email") or "").strip()
+                name = (
+                    f"{user_info.get('first_name', '')} {user_info.get('last_name', '')}"
+                ).strip()
+            else:
+                email = str(row.get("email") or "").strip()
+                name = str(row.get("name") or "").strip()
+                if not name and (row.get("first_name") or row.get("last_name")):
+                    name = f"{row.get('first_name', '')} {row.get('last_name', '')}".strip()
+                if not email:
+                    uid = (
+                        row.get("user_id")
+                        if row.get("user_id") is not None
+                        else row.get("utilizator_id")
+                    )
+                    if uid is not None and int(uid) in self._local_users:
+                        local_user = self._local_users[int(uid)]
+                        email = local_user.get("email", "")
+                        name = name or local_user.get("name", "")
+
+            if not email:
+                continue
+            key = email.lower()
+            if key in seen_emails:
+                continue
+            seen_emails.add(key)
+            participanti.append({"email": email, "name": name})
+
+        return participanti
 
     def get_organizatie_nume(self, organizer_id: int | None) -> str | None:
         if organizer_id is None:
