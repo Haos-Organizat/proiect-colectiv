@@ -5,6 +5,7 @@ from typing import Any
 from backend.application.evenimente.service import EvenimentService
 from backend.application.evenimente.validator import CATEGORII_PRINCIPALE
 from backend.infrastructure.evenimente_repository import EvenimentRepository
+from backend.infrastructure.favorite_repository import FavoriteRepository
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
@@ -98,7 +99,12 @@ def get_eveniment_details(event_id: str) -> tuple[Any, int]:
         if getattr(current_user, "is_authenticated", False)
         else None
     )
-    service = EvenimentService(eveniment_repository=repo, creator_id=user_id)
+    fav_repo = FavoriteRepository(supabase_obj) if user_id is not None else None
+    service = EvenimentService(
+        eveniment_repository=repo,
+        creator_id=user_id,
+        favorite_repository=fav_repo,
+    )
     result = service.get_eveniment_by_id(event_id, user_id=user_id)
 
     if "error" in result:
@@ -144,13 +150,20 @@ def inscriere_eveniment(event_id: str) -> tuple[Any, int]:
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
     service = EvenimentService(eveniment_repository=EvenimentRepository(supabase_obj))
 
-    result = service.inscrie(event_id, user_id=int(current_user.id))
+    titular = f"{getattr(current_user, 'first_name', '')} {getattr(current_user, 'last_name', '')}".strip()
+    user_email = getattr(current_user, "email", None)
+    result = service.inscrie(
+        event_id,
+        user_id=int(current_user.id),
+        user_email=user_email,
+        user_name=titular,
+    )
     if "error" in result:
         return jsonify({"error": result["error"]}), int(result["code"])
 
     bilet = result["bilet"]
-    bilet["titular"] = f"{current_user.first_name} {current_user.last_name}".strip()
-    bilet["email"] = current_user.email
+    bilet["titular"] = titular
+    bilet["email"] = user_email
     return jsonify(bilet), int(result["code"])
 
 

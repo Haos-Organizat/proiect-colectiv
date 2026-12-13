@@ -7,6 +7,7 @@ import {
   MapPin,
   Minus,
   Plus,
+  QrCode,
   Ticket,
   Users,
 } from '@phosphor-icons/react';
@@ -15,6 +16,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { eventsApi, ordersApi, organizerApi, ticketsApi } from '@/api/endpoints';
+import { FavoriteButton } from '@/components/FavoriteButton';
 import { ErrorState, FormAlert } from '@/components/PageState';
 import { Seo } from '@/components/Seo';
 import { EventDetailSkeleton } from '@/components/Skeletons';
@@ -22,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel, Input } from '@/components/ui/field';
 import { useAuth } from '@/hooks/useAuth';
+import { useFavorites } from '@/hooks/useFavorites';
 import { useFetch } from '@/hooks/useFetch';
 import {
   CATEGORY_LABELS,
@@ -113,7 +116,7 @@ interface RawEventResponse {
   inscrieri?: FlaskInscriere[];
 }
 
-export interface EventDetailView extends EventDetail {
+export interface EventDetailView extends Omit<EventDetail, 'status'> {
   status: EventStatus | 'activ' | 'anulat' | 'inactiv';
   isPast: boolean;
   isRegistered: boolean;
@@ -211,8 +214,11 @@ function formatLocation(venue: string, city: string): string {
 export function EventDetailPage() {
   const { slug = '' } = useParams();
   const { user } = useAuth();
+  const { actionError, actionErrorEventId, clearActionError } = useFavorites();
   const event = useFetch(() => eventsApi.get(slug) as Promise<RawEventResponse>, slug);
   const [cancelledId, setCancelledId] = useState<string | null>(null);
+
+  useEffect(() => () => clearActionError(), [clearActionError]);
 
   if (event.status === 'loading') return <EventDetailSkeleton />;
   if (event.status === 'error') {
@@ -244,6 +250,21 @@ export function EventDetailPage() {
     e.endsAt && e.endsAt !== e.startsAt
       ? `${formatTime(e.startsAt)} to ${formatTime(e.endsAt)}`
       : formatTime(e.startsAt);
+  const favoriteSummary = {
+    id: e.id,
+    slug: e.slug,
+    title: e.title,
+    category: e.category,
+    startsAt: e.startsAt,
+    endsAt: e.endsAt,
+    venue: e.venue,
+    city: e.city,
+    imageUrl: e.imageUrl,
+    price: e.price,
+    ticketsLeft: e.ticketsLeft,
+    status: isCancelled ? ('cancelled' as const) : ('published' as const),
+  };
+  const favoriteError = actionErrorEventId === e.id ? actionError : null;
 
   return (
     <article>
@@ -279,6 +300,10 @@ export function EventDetailPage() {
             </p>
             <h1 className="type-h1">{e.title}</h1>
             <p className="text-muted-foreground">by {e.organizer.name}</p>
+            <div className="grid justify-items-start gap-3 pt-2">
+              <FavoriteButton event={favoriteSummary} variant="button" />
+              {favoriteError && <FormAlert>{favoriteError}</FormAlert>}
+            </div>
           </div>
           <img
             src={e.imageUrl}
@@ -432,6 +457,7 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
   const [matchedTicket, setMatchedTicket] = useState<UserTicket | null>(null);
+  const [emailedTo, setEmailedTo] = useState<string | null>(null);
   const max = Math.max(1, Math.min(event.maxPerOrder, Math.max(1, event.ticketsLeft)));
 
   useEffect(() => {
@@ -486,6 +512,7 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
       const order = await ordersApi.create({ eventId: event.id, quantity });
       // Stay on the event: the card switches to "You're registered" with a link to the ticket.
       setMatchedTicket(order.tickets[0] ?? null);
+      setEmailedTo(order.emailedTo || null);
     } catch (err) {
       if (err instanceof ApiError && err.fields.quantity) {
         setError('quantity', { message: err.fields.quantity }, { shouldFocus: true });
@@ -502,11 +529,40 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
   const endReference =
     event.endsAt && event.endsAt !== event.startsAt ? event.endsAt : event.startsAt;
   const isPast = event.isPast || new Date(endReference) <= new Date();
+  const isOwnEvent = Boolean(
+    user && event.organizer.id && String(event.organizer.id) === String(user.id),
+  );
   const isRegistered = Boolean(user && (event.isRegistered || matchedTicket !== null));
   const ticketId = event.userTicketId ?? matchedTicket?.id ?? null;
   const ticketHref = ticketId
     ? `/account/tickets?ticket=${encodeURIComponent(ticketId)}`
     : '/account/tickets';
+
+  // 0. Organizer viewing their own event: cannot register as an attendee (KAN-69, #51).
+  if (isOwnEvent) {
+    return (
+      <div className={shell}>
+        <p className="type-h3">Ești organizatorul acestui eveniment.</p>
+        <p className="text-muted-foreground">
+          You cannot register for your own event so attendance counts only real participants.
+        </p>
+        <div className="grid gap-2">
+          <Button variant="outline" asChild>
+            <Link to={`/organizer/events/${encodeURIComponent(event.id)}/participants`}>
+              <Users /> Participants
+            </Link>
+          </Button>
+          {!isCancelled && (
+            <Button variant="secondary" asChild>
+              <Link to={`/organizer/events/${encodeURIComponent(event.id)}/scan`}>
+                <QrCode /> Scan tickets
+              </Link>
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // 1. Past or cancelled event: disabled button
   if (isCancelled || isPast) {
@@ -535,7 +591,11 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
     return (
       <div className={shell}>
         <p className="type-h3">You're registered</p>
-        <p className="text-muted-foreground">Your spot for this event is confirmed.</p>
+        <p className="text-muted-foreground">
+          {emailedTo
+            ? `Your spot is confirmed. We also sent your QR ticket to ${emailedTo}.`
+            : 'Your spot for this event is confirmed.'}
+        </p>
         <Button type="button" disabled>
           <CheckCircle weight="bold" /> You're registered
         </Button>

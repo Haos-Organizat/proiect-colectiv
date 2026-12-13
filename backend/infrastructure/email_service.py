@@ -56,6 +56,17 @@ class EmailDeliveryError(EmailError):
     """Raised when sending an email fails at the SMTP transport layer."""
 
 
+@dataclass(frozen=True)
+class InlineImage:
+    """Binary image embedded inline in an HTML email via Content-ID (cid:...)."""
+
+    cid: str
+    content: bytes
+    maintype: str = "image"
+    subtype: str = "png"
+    filename: str | None = None
+
+
 def _has_header_injection(value: str) -> bool:
     return "\r" in value or "\n" in value
 
@@ -200,12 +211,61 @@ def _validate_message_inputs(
     return recipients, cleaned_subject, cleaned_html, cleaned_text
 
 
+def _validate_inline_images(
+    inline_images: Sequence[InlineImage] | None,
+    has_html: bool,
+) -> list[InlineImage]:
+    if not inline_images:
+        return []
+    if not has_html:
+        raise EmailValidationError("Inline images require 'html' body content.")
+
+    validated: list[InlineImage] = []
+    for img in inline_images:
+        if not isinstance(img, InlineImage):
+            raise EmailValidationError("Each inline image must be an InlineImage instance.")
+        if not isinstance(img.cid, str) or _has_header_injection(img.cid):
+            raise EmailValidationError("Inline image 'cid' must be a valid string.")
+        cleaned_cid = img.cid.strip().strip("<>")
+        if not cleaned_cid:
+            raise EmailValidationError("Inline image 'cid' is required.")
+        if not isinstance(img.content, (bytes, bytearray)) or not img.content:
+            raise EmailValidationError("Inline image 'content' must be non-empty bytes.")
+        if (
+            not isinstance(img.maintype, str)
+            or not img.maintype.strip()
+            or _has_header_injection(img.maintype)
+        ):
+            raise EmailValidationError("Inline image 'maintype' must be a valid string.")
+        if (
+            not isinstance(img.subtype, str)
+            or not img.subtype.strip()
+            or _has_header_injection(img.subtype)
+        ):
+            raise EmailValidationError("Inline image 'subtype' must be a valid string.")
+        if img.filename is not None and (
+            not isinstance(img.filename, str) or _has_header_injection(img.filename)
+        ):
+            raise EmailValidationError("Inline image 'filename' must be a valid string.")
+        validated.append(
+            InlineImage(
+                cid=cleaned_cid,
+                content=bytes(img.content),
+                maintype=img.maintype.strip(),
+                subtype=img.subtype.strip(),
+                filename=img.filename.strip() if img.filename else None,
+            )
+        )
+    return validated
+
+
 def _build_message(
     config: EmailConfig,
     recipients: Sequence[str],
     subject: str,
     html: str | None,
     text: str | None,
+    inline_images: Sequence[InlineImage] | None = None,
 ) -> EmailMessage:
     message = EmailMessage()
     message["From"] = formataddr((config.from_name, config.from_email))
@@ -215,10 +275,31 @@ def _build_message(
     if text is not None and html is not None:
         message.set_content(text)
         message.add_alternative(html, subtype="html")
+        if inline_images:
+            payload = message.get_payload()
+            if isinstance(payload, list) and payload:
+                html_part = payload[-1]
+                for img in inline_images:
+                    html_part.add_related(
+                        img.content,
+                        maintype=img.maintype,
+                        subtype=img.subtype,
+                        cid=f"<{img.cid}>",
+                        filename=img.filename,
+                    )
         return message
 
     if html is not None:
         message.set_content(html, subtype="html")
+        if inline_images:
+            for img in inline_images:
+                message.add_related(
+                    img.content,
+                    maintype=img.maintype,
+                    subtype=img.subtype,
+                    cid=f"<{img.cid}>",
+                    filename=img.filename,
+                )
         return message
 
     message.set_content(text or "")
@@ -247,6 +328,7 @@ class EmailService:
         subject: str,
         html: str | None = None,
         text: str | None = None,
+        inline_images: Sequence[InlineImage] | None = None,
     ) -> None:
         """Validate inputs, connect via STARTTLS, authenticate, and send an email."""
         recipients, cleaned_subject, cleaned_html, cleaned_text = _validate_message_inputs(
@@ -255,6 +337,7 @@ class EmailService:
             html=html,
             text=text,
         )
+        validated_images = _validate_inline_images(inline_images, has_html=cleaned_html is not None)
         config = self._resolve_config()
         message = _build_message(
             config=config,
@@ -262,6 +345,7 @@ class EmailService:
             subject=cleaned_subject,
             html=cleaned_html,
             text=cleaned_text,
+            inline_images=validated_images,
         )
 
         smtp_cls = smtplib.SMTP if self._smtp_factory is None else self._smtp_factory
@@ -311,6 +395,13 @@ def send_email(
     subject: str,
     html: str | None = None,
     text: str | None = None,
+    inline_images: Sequence[InlineImage] | None = None,
 ) -> None:
     """Send an email using SMTP configuration from environment variables."""
-    EmailService().send_email(to=to, subject=subject, html=html, text=text)
+    EmailService().send_email(
+        to=to,
+        subject=subject,
+        html=html,
+        text=text,
+        inline_images=inline_images,
+    )

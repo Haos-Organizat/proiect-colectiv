@@ -1,5 +1,5 @@
-import { WarningCircle } from '@phosphor-icons/react';
-import { use, useId, type ComponentProps, type ReactNode } from 'react';
+import { Eye, EyeSlash, WarningCircle } from '@phosphor-icons/react';
+import { use, useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { controlBase, FieldContext, useFieldControl } from './field-context';
 
@@ -75,6 +75,36 @@ export function FieldError({ children }: { children?: ReactNode }) {
 export function Input({ className, ...props }: ComponentProps<'input'>) {
   const control = useFieldControl();
   return <input className={cn(controlBase, className)} {...control} {...props} />;
+}
+
+export function PasswordInput({ className, ...props }: Omit<ComponentProps<'input'>, 'type'>) {
+  const control = useFieldControl();
+  const [visible, setVisible] = useState(false);
+  const label = visible ? 'Ascunde parola' : 'Arată parola';
+  return (
+    <div className="relative">
+      <input
+        type={visible ? 'text' : 'password'}
+        className={cn(controlBase, 'pr-12', className)}
+        {...control}
+        {...props}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={label}
+        aria-controls={control.id}
+        title={label}
+        className="absolute inset-y-0 right-0 flex w-12 cursor-pointer items-center justify-center rounded-r-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring"
+      >
+        {visible ? (
+          <EyeSlash aria-hidden className="size-5" />
+        ) : (
+          <Eye aria-hidden className="size-5" />
+        )}
+      </button>
+    </div>
+  );
 }
 
 export function Textarea({ className, ...props }: ComponentProps<'textarea'>) {

@@ -1,4 +1,4 @@
-import { CalendarBlank, MapPin, XCircle } from '@phosphor-icons/react';
+import { CalendarBlank, MapPin, WarningCircle, XCircle } from '@phosphor-icons/react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useState } from 'react';
 import { ApiError } from '@/api/client';
@@ -19,15 +19,19 @@ const STATUS_LABEL: Record<Ticket['status'], string> = {
 /**
  * Full ticket with QR. The QR is always black on white, in both themes, so door
  * scanners read it (brand_guidelines.md, section 8). `reveal` plays the one-time
- * ticket-in animation used right after a purchase.
+ * ticket-in animation used right after a purchase. `layout="dialog"` is the compact
+ * version shown in TicketDialog: the QR is sized to the screen height so the whole ticket
+ * fits without scrolling, and the top right corner is left free for the close button.
  */
 export function TicketCard({
   ticket,
   reveal = false,
+  layout = 'card',
   onCancelled,
 }: {
   ticket: Ticket;
   reveal?: boolean;
+  layout?: 'card' | 'dialog';
   /** Called with the updated ticket after the holder cancels; omit to hide the action. */
   onCancelled?: (ticket: Ticket) => void;
 }) {
@@ -40,6 +44,8 @@ export function TicketCard({
     !eventCancelled &&
     new Date(ticket.event.startsAt) > new Date();
 
+  const dialog = layout === 'dialog';
+
   return (
     <article
       className={cn(
@@ -47,7 +53,7 @@ export function TicketCard({
         reveal && 'motion-safe:animate-ticket-in',
       )}
     >
-      <header className="grid gap-2 p-5">
+      <header className={cn('grid', dialog ? 'gap-1.5 p-4 pr-14' : 'gap-2 p-5')}>
         <div className="flex items-start justify-between gap-3">
           <h3 className="type-h4">{ticket.event.title}</h3>
           {eventCancelled ? (
@@ -66,6 +72,12 @@ export function TicketCard({
           <MapPin aria-hidden className="size-4" />
           {place}
         </p>
+        {eventCancelled && (
+          <p className="mt-1 flex items-start gap-2 rounded-[12px] border-[1.5px] border-destructive p-3 text-sm font-medium text-destructive">
+            <WarningCircle weight="bold" aria-hidden className="mt-0.5 size-4 shrink-0" />
+            Eveniment anulat. Biletul nu mai este valid la intrare.
+          </p>
+        )}
       </header>
 
       {/* Tear line with half-circle notches */}
@@ -74,10 +86,13 @@ export function TicketCard({
         <span className="absolute -top-[12px] -right-[31px] size-[22px] rounded-full border border-border bg-background [clip-path:inset(0_50%_0_0)]" />
       </div>
 
-      <div className="grid justify-items-center gap-3 p-5">
+      <div className={cn('grid justify-items-center', dialog ? 'gap-2 p-4' : 'gap-3 p-5')}>
         <div
           className={cn(
             'rounded-[10px] bg-white p-3',
+            // Big enough to scan (never under the 196px QR minimum), small enough that
+            // the title, code and holder above and below still fit on the screen.
+            dialog && 'w-[min(100%,360px,max(220px,calc(100dvh-400px)))]',
             (eventCancelled || ticket.status !== 'valid') && 'opacity-40',
           )}
         >
@@ -87,16 +102,22 @@ export function TicketCard({
             level="M"
             bgColor="#ffffff"
             fgColor="#0b0a09"
+            className={dialog ? 'h-auto w-full' : undefined}
             title={`QR code for ticket ${ticket.code}`}
           />
         </div>
         <p className="font-mono text-base font-semibold tracking-[0.1em]">{ticket.code}</p>
-        <dl className="grid w-full grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <dl
+          className={cn(
+            'grid w-full gap-x-4 gap-y-2 text-sm',
+            dialog ? 'grid-cols-1 text-center' : 'grid-cols-2',
+          )}
+        >
           <div className="grid gap-0.5">
             <dt className="type-label text-muted-foreground">Holder</dt>
             <dd className="font-medium">{ticket.holderName}</dd>
           </div>
-          <div className="grid gap-0.5">
+          <div className={cn('grid gap-0.5', dialog && 'hidden')}>
             <dt className="type-label text-muted-foreground">Bought</dt>
             <dd className="font-mono font-medium">{formatDateTime(ticket.purchasedAt)}</dd>
           </div>

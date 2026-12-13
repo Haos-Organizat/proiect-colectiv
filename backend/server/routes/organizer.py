@@ -10,8 +10,10 @@ from datetime import datetime, timedelta
 from functools import wraps
 from typing import Any
 
+from backend.application.tickets.service import TicketService
 from backend.infrastructure.evenimente_repository import EvenimentRepository
-from flask import Blueprint, jsonify
+from backend.infrastructure.tickets_repository import TicketRepository
+from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
 organizer_bp = Blueprint("organizer", __name__)
@@ -61,6 +63,13 @@ def _repo() -> EvenimentRepository:
 
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
     return EvenimentRepository(supabase_obj)
+
+
+def _ticket_repo() -> TicketRepository:
+    import backend.api.index as api_index
+
+    supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
+    return TicketRepository(supabase_obj)
 
 
 # ---------------------------------------------------------------------------
@@ -285,3 +294,37 @@ def list_participants(event_id: int) -> tuple[Any, int]:
         )
 
     return jsonify(result), 200
+
+
+@organizer_bp.route("/api/organizer/events/<int:event_id>/scan", methods=["GET"])
+@organizer_required
+def get_scan_summary(event_id: int) -> tuple[Any, int]:
+    """GET /api/organizer/events/<id>/scan: event info and checked-in counters."""
+    service = TicketService(_ticket_repo())
+    result = service.get_scan_summary(
+        event_id,
+        user_id=getattr(current_user, "id", None),
+        user_role=getattr(current_user, "role", None),
+    )
+    if "error" in result:
+        return jsonify({"error": result["error"]}), int(result["code"])
+    return jsonify(result["summary"]), int(result["code"])
+
+
+@organizer_bp.route("/api/organizer/events/<int:event_id>/scan", methods=["POST"])
+@organizer_required
+def scan_event_ticket(event_id: int) -> tuple[Any, int]:
+    """POST /api/organizer/events/<id>/scan: validates and marks a ticket as used at the door."""
+    payload: dict[str, Any] = request.get_json(silent=True) or {}
+    raw_code = payload.get("code") if payload.get("code") is not None else payload.get("qrPayload")
+
+    service = TicketService(_ticket_repo())
+    result = service.scan_ticket(
+        event_id,
+        raw_code,
+        user_id=getattr(current_user, "id", None),
+        user_role=getattr(current_user, "role", None),
+    )
+    if "error" in result:
+        return jsonify({"error": result["error"]}), int(result["code"])
+    return jsonify(result["result"]), int(result["code"])

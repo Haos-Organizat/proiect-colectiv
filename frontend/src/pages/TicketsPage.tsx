@@ -1,11 +1,12 @@
 import { ArrowRight, CheckCircle, Envelope } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ticketsApi } from '@/api/endpoints';
 import { ErrorState } from '@/components/PageState';
 import { SkeletonGroup, TicketCardSkeleton } from '@/components/Skeletons';
 import { Seo } from '@/components/Seo';
 import { TicketCard } from '@/components/TicketCard';
+import { TicketDialog } from '@/components/TicketDialog';
 import { TicketRow } from '@/components/TicketRow';
 import { Button } from '@/components/ui/button';
 import { useFetch } from '@/hooks/useFetch';
@@ -13,27 +14,40 @@ import { formatPrice } from '@/lib/format';
 import type { Order, Ticket } from '@/types/api';
 
 export function TicketsPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const location = useLocation();
   const order = (location.state as { order?: Order } | null)?.order;
   const justBought = params.get('order') && order?.id === params.get('order') ? order : undefined;
-  const selectedId = params.get('ticket');
   const tickets = useFetch(() => ticketsApi.mine(), 'mine');
+  // Tickets the holder cancelled on this page. Patching them in place, instead of
+  // refetching, keeps the list (and the scroll position) where it is.
+  const [updated, setUpdated] = useState<Record<string, Ticket>>({});
+  const all = tickets.data?.map((t) => updated[t.id] ?? t);
 
-  // "View ticket" on a row (or on an event page) lands here with ?ticket=<id>.
-  useEffect(() => {
-    if (selectedId) window.scrollTo({ top: 0 });
-  }, [selectedId]);
+  // The ticket open in the dialog. An event page links here with ?ticket=<id> to open it.
+  const [openId, setOpenId] = useState(() => params.get('ticket'));
+  const openTicket = (openId && all?.find((t) => t.id === openId)) || null;
+  const closeTicket = () => {
+    setOpenId(null);
+    if (params.has('ticket')) {
+      const next = new URLSearchParams(params);
+      next.delete('ticket');
+      setParams(next, { replace: true, preventScrollReset: true, state: location.state });
+    }
+  };
 
   const now = new Date();
-  const upcoming = tickets.data?.filter((t) => new Date(t.event.startsAt) > now) ?? [];
-  const past = (tickets.data?.filter((t) => new Date(t.event.startsAt) <= now) ?? []).reverse();
-  // Full tickets with QR on top: the order just placed, or the one picked with ?ticket=<id>.
-  // Prefer the fetched copies, so a cancellation shows up without leaving the page.
-  const featuredIds = new Set(justBought ? justBought.tickets.map((t) => t.id) : [selectedId]);
-  const featured: Ticket[] =
-    tickets.data?.filter((t) => featuredIds.has(t.id)) ?? justBought?.tickets ?? [];
+  const upcoming = all?.filter((t) => new Date(t.event.startsAt) > now) ?? [];
+  const past = (all?.filter((t) => new Date(t.event.startsAt) <= now) ?? []).reverse();
+  // Full tickets with QR on top for the order just placed. Prefer the fetched copies,
+  // so a cancellation shows up without leaving the page.
+  const featuredIds = new Set(justBought?.tickets.map((t) => t.id));
+  const featured: Ticket[] = all?.filter((t) => featuredIds.has(t.id)) ?? justBought?.tickets ?? [];
   const [cancelledTitle, setCancelledTitle] = useState<string | null>(null);
+  const onCancelled = (ticket: Ticket) => {
+    setUpdated((prev) => ({ ...prev, [ticket.id]: ticket }));
+    setCancelledTitle(ticket.event.title);
+  };
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-10 md:px-8 md:py-16">
@@ -76,14 +90,7 @@ export function TicketsPage() {
         <ul className="mb-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {featured.map((t) => (
             <li key={t.id}>
-              <TicketCard
-                ticket={t}
-                reveal={Boolean(justBought)}
-                onCancelled={(updated) => {
-                  setCancelledTitle(updated.event.title);
-                  tickets.retry();
-                }}
-              />
+              <TicketCard ticket={t} reveal={Boolean(justBought)} onCancelled={onCancelled} />
             </li>
           ))}
         </ul>
@@ -113,14 +120,38 @@ export function TicketsPage() {
       )}
 
       {upcoming.length > 0 && (
-        <TicketSection id="upcoming-title" title="Viitoare" tickets={upcoming} />
+        <TicketSection
+          id="upcoming-title"
+          title="Viitoare"
+          tickets={upcoming}
+          onView={(t) => setOpenId(t.id)}
+        />
       )}
-      {past.length > 0 && <TicketSection id="past-title" title="Trecute" tickets={past} />}
+      {past.length > 0 && (
+        <TicketSection
+          id="past-title"
+          title="Trecute"
+          tickets={past}
+          onView={(t) => setOpenId(t.id)}
+        />
+      )}
+
+      <TicketDialog ticket={openTicket} onClose={closeTicket} onCancelled={onCancelled} />
     </div>
   );
 }
 
-function TicketSection({ id, title, tickets }: { id: string; title: string; tickets: Ticket[] }) {
+function TicketSection({
+  id,
+  title,
+  tickets,
+  onView,
+}: {
+  id: string;
+  title: string;
+  tickets: Ticket[];
+  onView: (ticket: Ticket) => void;
+}) {
   return (
     <section className="mb-12" aria-labelledby={id}>
       <h2 id={id} className="type-h3 mb-6">
@@ -129,7 +160,7 @@ function TicketSection({ id, title, tickets }: { id: string; title: string; tick
       <ul className="grid gap-4">
         {tickets.map((t) => (
           <li key={t.id}>
-            <TicketRow ticket={t} />
+            <TicketRow ticket={t} onView={onView} />
           </li>
         ))}
       </ul>
