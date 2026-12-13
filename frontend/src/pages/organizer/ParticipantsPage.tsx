@@ -1,12 +1,16 @@
 import { ArrowLeft } from '@phosphor-icons/react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { organizerApi } from '@/api/endpoints';
 import { ErrorState } from '@/components/PageState';
+import { Pagination } from '@/components/Pagination';
 import { Seo } from '@/components/Seo';
 import { SkeletonGroup, Skeleton } from '@/components/Skeletons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useFetch } from '@/hooks/useFetch';
+
+const PER_PAGE = 20;
 
 const TICKET_STATUS: Record<string, { label: string; variant: 'success' | 'muted' | 'outline' }> = {
   activa: { label: 'Activă', variant: 'success' },
@@ -20,7 +24,18 @@ const TICKET_STATUS: Record<string, { label: string; variant: 'success' | 'muted
 
 export function ParticipantsPage() {
   const { id = '' } = useParams();
+  const [page, setPage] = useState(1);
   const participants = useFetch(() => organizerApi.participants(id), `participants-${id}`);
+
+  const totalPages =
+    participants.status === 'success'
+      ? Math.max(1, Math.ceil(participants.data.length / PER_PAGE))
+      : 1;
+  const currentPage = Math.min(page, totalPages);
+  const paginatedParticipants =
+    participants.status === 'success'
+      ? participants.data.slice((currentPage - 1) * PER_PAGE, currentPage * PER_PAGE)
+      : [];
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-10 md:px-8 md:py-16">
@@ -73,7 +88,7 @@ export function ParticipantsPage() {
             {participants.data.length === 1 ? 'participant' : 'participanți'}
           </p>
           <ul className="grid gap-2">
-            {participants.data.map((p) => {
+            {paginatedParticipants.map((p) => {
               const st = TICKET_STATUS[p.status] ?? {
                 label: p.status,
                 variant: 'outline' as const,
@@ -93,6 +108,13 @@ export function ParticipantsPage() {
               );
             })}
           </ul>
+
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            ariaLabel="Paginare participanți"
+          />
         </div>
       )}
     </div>

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ticketsApi } from '@/api/endpoints';
 import { ErrorState } from '@/components/PageState';
+import { Pagination } from '@/components/Pagination';
 import { SkeletonGroup, TicketCardSkeleton } from '@/components/Skeletons';
 import { Seo } from '@/components/Seo';
 import { TicketCard } from '@/components/TicketCard';
@@ -12,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { useFetch } from '@/hooks/useFetch';
 import { formatPrice } from '@/lib/format';
 import type { Order, Ticket } from '@/types/api';
+
+const PER_PAGE = 20;
 
 export function TicketsPage() {
   const [params, setParams] = useSearchParams();
@@ -79,7 +82,7 @@ export function TicketsPage() {
       {cancelledTitle && (
         <p
           role="status"
-          className="mb-8 flex items-center gap-2 rounded-[16px] border-[1.5px] border-border bg-card p-5 font-semibold motion-safe:animate-fade-in"
+          className="mb-8 flex items-center gap-2 rounded-[16px] border border-border bg-card p-5 font-semibold motion-safe:animate-fade-in"
         >
           <CheckCircle weight="bold" aria-hidden className="size-5 shrink-0 text-success" />
           Ai renunțat la înscrierea la „{cancelledTitle}”. Locul tău este acum liber.
@@ -152,18 +155,32 @@ function TicketSection({
   tickets: Ticket[];
   onView: (ticket: Ticket) => void;
 }) {
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(tickets.length / PER_PAGE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedTickets = tickets.slice(
+    (currentPage - 1) * PER_PAGE,
+    currentPage * PER_PAGE,
+  );
+
   return (
     <section className="mb-12" aria-labelledby={id}>
       <h2 id={id} className="type-h3 mb-6">
         {title}
       </h2>
       <ul className="grid gap-4">
-        {tickets.map((t) => (
+        {paginatedTickets.map((t) => (
           <li key={t.id}>
             <TicketRow ticket={t} onView={onView} />
           </li>
         ))}
       </ul>
+      <Pagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        ariaLabel={`Paginare bilete ${title.toLowerCase()}`}
+      />
     </section>
   );
 }

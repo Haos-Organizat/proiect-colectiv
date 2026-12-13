@@ -13,6 +13,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { ApiError } from '@/api/client';
 import { organizerApi } from '@/api/endpoints';
 import { ErrorState, FormAlert } from '@/components/PageState';
+import { Pagination } from '@/components/Pagination';
 import { OrganizerRowSkeleton, SkeletonGroup } from '@/components/Skeletons';
 import { Seo } from '@/components/Seo';
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +21,8 @@ import { Button } from '@/components/ui/button';
 import { useFetch } from '@/hooks/useFetch';
 import { formatDateTime, formatPrice } from '@/lib/format';
 import type { EventStatus, OrganizerEvent } from '@/types/api';
+
+const PER_PAGE = 20;
 
 const STATUS: Record<EventStatus, { label: string; variant: 'success' | 'muted' | 'outline' }> = {
   published: { label: 'Publicat', variant: 'success' },
@@ -30,6 +33,8 @@ const STATUS: Record<EventStatus, { label: string; variant: 'success' | 'muted' 
 export function OrganizerDashboardPage() {
   const events = useFetch(() => organizerApi.events(), 'organizer-events');
   const saved = (useLocation().state as { saved?: string } | null)?.saved;
+  const [upcomingPage, setUpcomingPage] = useState(1);
+  const [pastPage, setPastPage] = useState(1);
 
   const totals = events.data?.reduce(
     (acc, e) => ({
@@ -43,6 +48,17 @@ export function OrganizerDashboardPage() {
   const now = new Date();
   const upcoming = events.data?.filter((e) => new Date(e.startsAt) >= now) ?? [];
   const past = events.data?.filter((e) => new Date(e.startsAt) < now) ?? [];
+
+  const upcomingTotalPages = Math.max(1, Math.ceil(upcoming.length / PER_PAGE));
+  const currentUpcomingPage = Math.min(upcomingPage, upcomingTotalPages);
+  const paginatedUpcoming = upcoming.slice(
+    (currentUpcomingPage - 1) * PER_PAGE,
+    currentUpcomingPage * PER_PAGE,
+  );
+
+  const pastTotalPages = Math.max(1, Math.ceil(past.length / PER_PAGE));
+  const currentPastPage = Math.min(pastPage, pastTotalPages);
+  const paginatedPast = past.slice((currentPastPage - 1) * PER_PAGE, currentPastPage * PER_PAGE);
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-10 md:px-8 md:py-16">
@@ -119,24 +135,36 @@ export function OrganizerDashboardPage() {
             <section className="grid gap-3">
               <h2 className="type-h3 border-b border-border pb-3">Viitoare</h2>
               <ul className="grid gap-3">
-                {upcoming.map((e) => (
+                {paginatedUpcoming.map((e) => (
                   <li key={e.id}>
                     <EventRow event={e} refetch={events.retry} />
                   </li>
                 ))}
               </ul>
+              <Pagination
+                currentPage={currentUpcomingPage}
+                totalPages={upcomingTotalPages}
+                onPageChange={setUpcomingPage}
+                ariaLabel="Paginare evenimente viitoare"
+              />
             </section>
           )}
           {past.length > 0 && (
             <section className="grid gap-3">
               <h2 className="type-h3 border-b border-border pb-3">Trecute</h2>
               <ul className="grid gap-3">
-                {past.map((e) => (
+                {paginatedPast.map((e) => (
                   <li key={e.id}>
                     <EventRow event={e} refetch={events.retry} />
                   </li>
                 ))}
               </ul>
+              <Pagination
+                currentPage={currentPastPage}
+                totalPages={pastTotalPages}
+                onPageChange={setPastPage}
+                ariaLabel="Paginare evenimente trecute"
+              />
             </section>
           )}
         </div>
