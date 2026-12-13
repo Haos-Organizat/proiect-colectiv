@@ -283,7 +283,7 @@ export function EventDetailPage() {
       {!isCancelled && isPast && (
         <div role="status" className="border-b border-border bg-card">
           <p className="mx-auto max-w-[1200px] px-4 py-3 font-semibold md:px-8">
-            Evenimentul a avut deja loc
+            This event has already taken place
           </p>
         </div>
       )}
@@ -293,7 +293,7 @@ export function EventDetailPage() {
             <p className="flex flex-wrap gap-2">
               <Badge variant="primary">{CATEGORY_LABELS[e.category]}</Badge>
               {isCancelled && <Badge variant="muted">Cancelled</Badge>}
-              {!isCancelled && isPast && <Badge variant="muted">Încheiat</Badge>}
+              {!isCancelled && isPast && <Badge variant="muted">Event ended</Badge>}
               {!isCancelled && !isPast && e.ticketsLeft === 0 && (
                 <Badge variant="solid">Sold out</Badge>
               )}

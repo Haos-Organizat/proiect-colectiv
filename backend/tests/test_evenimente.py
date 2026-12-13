@@ -667,7 +667,7 @@ def test_list_evenimente_filtre_combinate_categorie_perioada_cautare_si_paginare
 
 def test_api_events_filtre_categorie_perioada_si_cautare(monkeypatch: Any) -> None:
     now_local = datetime.now().astimezone()
-    today_iso = (now_local + timedelta(hours=1)).isoformat()
+    today_iso = now_local.replace(hour=23, minute=59, second=59, microsecond=0).isoformat()
     next_year_iso = (now_local + timedelta(days=400)).isoformat()
 
     repo = _repo(
@@ -1576,19 +1576,13 @@ def test_list_evenimente_exclude_evenimentele_trecute_cu_si_fara_ora_final() -> 
     ref_now = datetime(2026, 11, 11, 15, 0, tzinfo=bucharest_tz)
 
     # 1. Fără oră de final, început în trecut -> dispare din listă
-    ev_trecut_fara_final = _ev_cu_detalii(
-        "Trecut fără final", "IT", "2026-11-11T14:00:00+02:00"
-    )
+    ev_trecut_fara_final = _ev_cu_detalii("Trecut fără final", "IT", "2026-11-11T14:00:00+02:00")
     # 2. Cu oră de final deja trecută -> dispare din listă
-    ev_trecut_cu_final = _ev_cu_detalii(
-        "Trecut cu final", "IT", "2026-11-11T10:00:00+02:00"
-    )
+    ev_trecut_cu_final = _ev_cu_detalii("Trecut cu final", "IT", "2026-11-11T10:00:00+02:00")
     ev_trecut_cu_final.data_sfarsit = "2026-11-11T14:30:00+02:00"
 
     # 3. Început deja (14:00), dar se termină mai târziu (17:00) -> încă activ, apare în listă!
-    ev_in_desfasurare = _ev_cu_detalii(
-        "În desfășurare", "IT", "2026-11-11T14:00:00+02:00"
-    )
+    ev_in_desfasurare = _ev_cu_detalii("În desfășurare", "IT", "2026-11-11T14:00:00+02:00")
     ev_in_desfasurare.data_sfarsit = "2026-11-11T17:00:00+02:00"
 
     # 4. Viitor fără oră de final -> apare în listă
@@ -1627,6 +1621,8 @@ def test_list_evenimente_trecute_excluse_cu_filtre_cautare_si_paginare() -> None
 def test_detalii_eveniment_trecut_raman_accesibile_si_organizator_si_bilete_le_pastreaza(
     monkeypatch: Any,
 ) -> None:
+    from backend.infrastructure.tickets_repository import TicketRepository
+
     ev_trecut = _eveniment(_trecut(), creator_id=3)
     ev_viitor = _eveniment(_viitor(), creator_id=3)
     repo = _repo(ev_trecut, ev_viitor)
@@ -1641,9 +1637,31 @@ def test_detalii_eveniment_trecut_raman_accesibile_si_organizator_si_bilete_le_p
         }
     )
 
+    ticket_repo = TicketRepository(supabase_client=None)
+    ticket_repo.add_local(
+        {
+            "id": 1,
+            "user_id": 2,
+            "code": "UC-PAST-1234",
+            "status": "activa",
+            "purchased_at": _trecut(),
+            "events": {
+                "id": 1,
+                "title": ev_trecut.titlu,
+                "start_time": ev_trecut.data_ora,
+                "location": ev_trecut.loc,
+                "image_url": None,
+                "status": "activ",
+            },
+        }
+    )
+
     client = _client_cu_utilizatori(monkeypatch, repo)
     monkeypatch.setattr(
         "backend.server.routes.organizer.EvenimentRepository", lambda _db=None: repo
+    )
+    monkeypatch.setattr(
+        "backend.server.routes.tickets.TicketRepository", lambda _db=None: ticket_repo
     )
 
     # 1. Lista publică exclude evenimentul trecut
@@ -1659,3 +1677,40 @@ def test_detalii_eveniment_trecut_raman_accesibile_si_organizator_si_bilete_le_p
     _login(client, "org@ubbcluj.ro")
     org_events = client.get("/api/organizer/events").get_json()
     assert sorted(int(e["id"]) for e in org_events) == [1, 2]
+    client.post("/api/auth/logout")
+
+    # 4. Participantul își păstrează biletul la evenimentul trecut în /api/me/tickets
+    _login(client, "student@ubbcluj.ro")
+    res_tickets = client.get("/api/me/tickets")
+    assert res_tickets.status_code == 200
+    tickets_list = res_tickets.get_json()
+    assert any(t.get("code") == "UC-PAST-1234" for t in tickets_list)
+
+
+def test_create_eveniment_validates_data_sfarsit() -> None:
+    repo = MockEvenimentRepository()
+    service = EvenimentService(repo, creator_id=10, organizatie_id=25)
+
+    start_dt = datetime.now() + timedelta(days=7)
+
+    # data_sfarsit <= data_ora -> 400
+    payload_before = _valid_payload()
+    payload_before["data_ora"] = start_dt.isoformat()
+    payload_before["data_sfarsit"] = (start_dt - timedelta(hours=1)).isoformat()
+    res_before = service.create_eveniment(payload_before)
+    assert res_before["code"] == 400
+    assert "data_sfarsit" in res_before["errors"]
+
+    # format invalid -> 400
+    payload_invalid = _valid_payload()
+    payload_invalid["data_sfarsit"] = "nu-e-o-data"
+    res_invalid = service.create_eveniment(payload_invalid)
+    assert res_invalid["code"] == 400
+    assert "data_sfarsit" in res_invalid["errors"]
+
+    # data_sfarsit > data_ora -> 201
+    payload_ok = _valid_payload()
+    payload_ok["data_ora"] = start_dt.isoformat()
+    payload_ok["data_sfarsit"] = (start_dt + timedelta(hours=3)).isoformat()
+    res_ok = service.create_eveniment(payload_ok)
+    assert res_ok["code"] == 201

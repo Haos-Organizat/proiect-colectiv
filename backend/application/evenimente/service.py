@@ -334,6 +334,8 @@ class EvenimentService:
         to_validate = {**data, "pret": parsed_pret} if parsed_pret is not None else data
         errors = EvenimentValidator.validate(to_validate)
         if errors:
+            if "data_sfarsit" in errors:
+                errors["endsAt"] = errors["data_sfarsit"]
             return {"errors": errors, "code": 400}
 
         raw_locuri = (
@@ -414,7 +416,7 @@ class EvenimentService:
             return {"error": mesaj, "code": cod_http}
         if ev.status == "anulat":
             return {"error": INSCRIERE_ERORI["anulat"][0], "code": 409}
-        if self._este_trecut(ev.data_ora, ev.data_sfarsit):
+        if self._este_trecut(ev.data_ora):
             return {"error": INSCRIERE_ERORI["trecut"][0], "code": 409}
 
         rezultat: dict[str, Any] = {"rezultat": "cod_duplicat"}
@@ -488,7 +490,7 @@ class EvenimentService:
 
         if ev.status == "anulat":
             return {"error": "Evenimentul este deja anulat.", "code": 409}
-        if self._este_trecut(ev.data_ora, ev.data_sfarsit):
+        if self._este_trecut(ev.data_ora):
             return {
                 "error": "Un eveniment care a avut deja loc nu mai poate fi anulat.",
                 "code": 409,
@@ -534,7 +536,7 @@ class EvenimentService:
         )
 
         # Evenimentele trecute nu se mai pot edita
-        if not is_cancel_only and ev.data_ora and self._este_trecut(str(ev.data_ora), ev.data_sfarsit):
+        if not is_cancel_only and ev.data_ora and self._este_trecut(str(ev.data_ora)):
             return {"error": "Evenimentele trecute nu se mai pot edita.", "code": 400}
 
         old_data_ora = str(ev.data_ora or "")
@@ -584,7 +586,12 @@ class EvenimentService:
         raw_cat = data.get("categorie") or data.get("category") or ev.categorie
         mapped_cat = cat_aliases.get(str(raw_cat).strip().lower(), str(raw_cat))
 
-        normalized = {
+        has_end_field = "data_sfarsit" in data or "endsAt" in data
+        raw_end = (
+            (data.get("data_sfarsit") or data.get("endsAt")) if has_end_field else ev.data_sfarsit
+        )
+
+        normalized: dict[str, Any] = {
             "titlu": data.get("titlu") or data.get("title") or ev.titlu,
             "descriere": data.get("descriere") or data.get("description") or ev.descriere,
             "categorie": mapped_cat,
@@ -592,6 +599,9 @@ class EvenimentService:
             "loc": loc_val or ev.loc,
             "numar_locuri": raw_locuri,
         }
+        if raw_end is not None and str(raw_end).strip():
+            normalized["data_sfarsit"] = str(raw_end).strip()
+
         if "poza" in data or "imageUrl" in data:
             normalized["poza"] = data.get("poza") or data.get("imageUrl")
         elif ev.poza:
@@ -614,6 +624,8 @@ class EvenimentService:
         if errors:
             if "data_ora" in errors:
                 errors["date"] = errors["data_ora"]
+            if "data_sfarsit" in errors:
+                errors["endsAt"] = errors["data_sfarsit"]
             if "loc" in errors:
                 errors["venue"] = errors["loc"]
             if "numar_locuri" in errors:
@@ -626,8 +638,7 @@ class EvenimentService:
         ev.descriere = str(normalized["descriere"]).strip()
         ev.categorie = str(normalized["categorie"]).strip()
         ev.data_ora = str(normalized["data_ora"]).strip()
-        if "data_sfarsit" in data or "endsAt" in data:
-            raw_end = data.get("data_sfarsit") or data.get("endsAt")
+        if has_end_field:
             ev.data_sfarsit = str(raw_end).strip() if raw_end else None
         ev.loc = str(normalized["loc"]).strip()
         ev.numar_locuri = int(raw_locuri)
