@@ -459,7 +459,7 @@ function EventForm({ event }: { event?: OrganizerEvent }) {
         {formError && <FormAlert>{formError}</FormAlert>}
 
         <div className="flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:justify-end">
-          {event && event.status !== 'cancelled' && (
+          {event && event.status !== 'cancelled' && event.status !== 'draft' && (
             <Button
               type="button"
               variant="ghost"

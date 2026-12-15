@@ -100,6 +100,7 @@ INCERCARI_COD = 5
 
 # Statusul unui eveniment salvat ca ciornă: nu e public și nu primește înscrieri.
 STATUS_CIORNA = "ciorna"
+EROARE_ANULARE_CIORNA = "O ciornă nu poate fi anulată. O poți edita sau publica."
 
 
 def este_ciorna(status: Any) -> bool:
@@ -502,6 +503,8 @@ class EvenimentService:
 
         if ev.status == "anulat":
             return {"error": "Evenimentul este deja anulat.", "code": 409}
+        if este_ciorna(ev.status):
+            return {"error": EROARE_ANULARE_CIORNA, "code": 409}
         if self._este_trecut(ev.data_ora):
             return {
                 "error": "Un eveniment care a avut deja loc nu mai poate fi anulat.",
@@ -546,6 +549,11 @@ class EvenimentService:
             "anulat",
             "cancelled",
         )
+
+        # O ciornă nu a fost publicată niciodată, deci nu are ce anula; altfel ar apărea
+        # public ca „eveniment anulat”.
+        if is_cancel_only and este_ciorna(ev.status):
+            return {"error": EROARE_ANULARE_CIORNA, "code": 409}
 
         # Evenimentele trecute nu se mai pot edita
         if not is_cancel_only and ev.data_ora and self._este_trecut(str(ev.data_ora)):

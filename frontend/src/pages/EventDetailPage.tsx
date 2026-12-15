@@ -107,7 +107,7 @@ interface RawEventResponse {
   organizatie?: string;
   organizatie_id?: number | string | null;
   creator_id?: number | string | null;
-  status?: EventStatus | 'activ' | 'anulat' | 'inactiv';
+  status?: EventStatus | 'activ' | 'anulat' | 'inactiv' | 'ciorna';
   isRegistered?: boolean;
   este_inscris?: boolean;
   userTicketId?: string | null;
@@ -116,7 +116,7 @@ interface RawEventResponse {
 }
 
 export interface EventDetailView extends Omit<EventDetail, 'status'> {
-  status: EventStatus | 'activ' | 'anulat' | 'inactiv';
+  status: EventStatus | 'activ' | 'anulat' | 'inactiv' | 'ciorna';
   isRegistered: boolean;
   userTicketId: string | null;
 }
@@ -236,9 +236,11 @@ export function EventDetailPage() {
   const e: EventDetailView = cancelledId === base.id ? { ...base, status: 'anulat' } : base;
   const isCancelled = e.status === 'cancelled' || e.status === 'anulat' || e.status === 'inactiv';
   const isPast = new Date(e.startsAt) <= new Date();
+  const isDraft = e.status === 'draft' || e.status === 'ciorna';
   const canCancel =
     user != null &&
     !isCancelled &&
+    !isDraft &&
     !isPast &&
     (user.role === 'admin' || (user.role === 'organizer' && e.organizer.id === user.id));
   const locationLabel = formatLocation(e.venue, e.city);
@@ -287,9 +289,7 @@ export function EventDetailPage() {
             <h1 className="type-h1">{e.title}</h1>
             <p className="text-muted-foreground">by {e.organizer.name}</p>
             <div className="grid justify-items-start gap-3 pt-2">
-              {String(e.status) !== 'ciorna' && (
-                <FavoriteButton event={favoriteSummary} variant="button" />
-              )}
+              {!isDraft && <FavoriteButton event={favoriteSummary} variant="button" />}
               {favoriteError && <FormAlert>{favoriteError}</FormAlert>}
             </div>
           </div>
@@ -318,11 +318,7 @@ export function EventDetailPage() {
           </div>
         </div>
         <aside className="grid gap-4 md:sticky md:top-24 md:self-start">
-          {String(e.status) === 'ciorna' ? (
-            <DraftNotice eventId={e.id} />
-          ) : (
-            <PurchaseCard event={e} />
-          )}
+          {isDraft ? <DraftNotice eventId={e.id} /> : <PurchaseCard event={e} />}
           {canCancel && <CancelEventSection event={e} onCancelled={() => setCancelledId(e.id)} />}
         </aside>
       </div>
@@ -384,7 +380,7 @@ function DraftNotice({ eventId }: { eventId: string }) {
       role="status"
       className="grid gap-5 rounded-[16px] border border-border bg-card p-5 text-card-foreground"
     >
-      <p className="type-h3">Ciornă</p>
+      <p className="type-h3">Draft</p>
       <p className="text-muted-foreground">
         This event is a draft. Visitors can&apos;t see it and nobody can register yet. Publish it
         when it&apos;s ready.

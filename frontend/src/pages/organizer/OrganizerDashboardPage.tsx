@@ -163,7 +163,8 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
   const isCancelled = e.status === 'cancelled';
   const isDraft = e.status === 'draft';
   const canEdit = !isPast && !isCancelled;
-  const canCancel = !isPast && !isCancelled;
+  // A draft was never published, so there is nothing to cancel.
+  const canCancel = !isPast && !isCancelled && !isDraft;
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -177,9 +178,7 @@ function EventRow({ event: e, refetch }: { event: OrganizerEvent; refetch: () =>
       await organizerApi.updateEvent(e.id, { status: 'published' });
       refetch();
     } catch (err) {
-      setPublishError(
-        err instanceof ApiError ? err.message : 'Evenimentul nu a putut fi publicat.',
-      );
+      setPublishError(err instanceof ApiError ? err.message : 'Could not publish the event.');
     } finally {
       setPublishing(false);
     }

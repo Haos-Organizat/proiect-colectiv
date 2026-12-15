@@ -6,6 +6,7 @@ from typing import Any
 import backend.api.index as api_index
 from backend.application.evenimente.service import EvenimentService
 from backend.application.favorite.service import FavoriteService
+from backend.application.statistici.service import calculeaza_statistici
 from backend.domain.eveniment import Eveniment
 from backend.domain.user import User
 from backend.infrastructure.evenimente_repository import EvenimentRepository
@@ -251,3 +252,48 @@ def test_api_creare_ciorna_si_publicare(monkeypatch: Any) -> None:
     assert publicat.status_code == 200
     assert publicat.get_json()["status"] == "published"
     assert len(client.get("/api/evenimente").get_json()) == 1
+
+
+def test_ciornele_nu_apar_in_statisticile_organizatorului() -> None:
+    events = [
+        {"id": 1, "title": "Publicat", "status": "activ", "start_time": _viitor()},
+        {"id": 2, "title": "Ciornă", "status": "ciorna", "start_time": _viitor()},
+    ]
+
+    rezultat = calculeaza_statistici(events, tickets=[])
+
+    assert [e["id"] for e in rezultat["events"]] == ["1"]
+    assert rezultat["totals"]["events"] == 1
+
+
+def test_o_ciorna_nu_poate_fi_anulata() -> None:
+    repo = _repo(_eveniment(status="ciorna"))
+    service = EvenimentService(repo)
+    mesaj = "O ciornă nu poate fi anulată. O poți edita sau publica."
+
+    prin_anulare = service.anuleaza_eveniment(1, user_id=3, user_role="organizator")
+    prin_editare = service.update_eveniment(
+        1, {"status": "cancelled"}, user_id=3, user_role="organizator"
+    )
+
+    assert prin_anulare == {"error": mesaj, "code": 409}
+    assert prin_editare == {"error": mesaj, "code": 409}
+    stored = repo.get_by_id(1)
+    assert stored is not None and stored.status == "ciorna"
+
+
+def test_refuzul_din_baza_de_date_pentru_ciorna_are_mesaj_clar() -> None:
+    # Evenimentul devine ciornă exact în timpul înscrierii: aplicația îl vede încă publicat,
+    # dar funcția SQL îl refuză cu rezultatul "ciorna".
+    repo = _repo(_eveniment())
+
+    def inscrie_refuzat(_event_id: int, _user_id: int, _cod: str) -> dict[str, Any]:
+        return {"rezultat": "ciorna"}
+
+    repo.inscrie = inscrie_refuzat  # type: ignore[method-assign]
+    service = EvenimentService(repo)
+
+    assert service.inscrie(1, user_id=2) == {
+        "error": "Evenimentul nu este încă publicat. Înscrierile nu sunt posibile.",
+        "code": 409,
+    }
