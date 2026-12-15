@@ -152,7 +152,9 @@ def update_profile() -> tuple[Any, int]:
     try:
         import backend.api.index as api_index
 
-        supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
+        supabase_obj: Any = getattr(
+            api_index, "supabase_client", getattr(api_index, "supabase", None)
+        )
         user_repo = UserRepository(supabase_obj)
 
         current_user.first_name = str(new_first_name).strip()
