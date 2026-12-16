@@ -1,13 +1,16 @@
 import { ArrowLeft } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { organizerApi, type Participant } from '@/api/endpoints';
 import { ErrorState } from '@/components/PageState';
+import { Pagination } from '@/components/Pagination';
 import { Seo } from '@/components/Seo';
 import { SkeletonGroup, Skeleton } from '@/components/Skeletons';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel, Input } from '@/components/ui/field';
 import { useFetch } from '@/hooks/useFetch';
+
+const PER_PAGE = 20;
 
 const CANCELLED_STATUSES = new Set(['anulata', 'cancelled']);
 
@@ -51,7 +54,12 @@ function formatRegistrationDate(iso: string): string {
 export function ParticipantsPage() {
   const { id = '' } = useParams();
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const participants = useFetch(() => organizerApi.participants(id), `participants-${id}`);
+
+  useEffect(() => {
+    setPage(1);
+  }, [id]);
 
   const activeParticipants =
     participants.status === 'success'
@@ -70,6 +78,13 @@ export function ParticipantsPage() {
         return haystack.includes(normalizedQuery);
       })
     : activeParticipants;
+
+  const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / PER_PAGE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedParticipants = filteredParticipants.slice(
+    (currentPage - 1) * PER_PAGE,
+    currentPage * PER_PAGE,
+  );
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-10 md:px-8 md:py-16">
@@ -128,7 +143,10 @@ export function ParticipantsPage() {
               <Input
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="ex. Popescu sau ana@student.ro"
               />
             </Field>
@@ -149,58 +167,75 @@ export function ParticipantsPage() {
               <p className="text-muted-foreground">
                 Niciun participant nu corespunde căutării "{search.trim()}".
               </p>
-              <Button type="button" variant="outline" size="sm" onClick={() => setSearch('')}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearch('');
+                  setPage(1);
+                }}
+              >
                 Resetează căutarea
               </Button>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-[16px] border border-border bg-card">
-              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border">
-                    <th
-                      scope="col"
-                      className="type-label px-4 py-3 font-medium text-muted-foreground"
-                    >
-                      Prenume
-                    </th>
-                    <th
-                      scope="col"
-                      className="type-label px-4 py-3 font-medium text-muted-foreground"
-                    >
-                      Nume
-                    </th>
-                    <th
-                      scope="col"
-                      className="type-label px-4 py-3 font-medium text-muted-foreground"
-                    >
-                      Email
-                    </th>
-                    <th
-                      scope="col"
-                      className="type-label px-4 py-3 font-medium text-muted-foreground"
-                    >
-                      Data înscrierii
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredParticipants.map((p) => {
-                    const { firstName, lastName } = getParticipantNames(p);
-                    return (
-                      <tr key={p.ticketId} className="border-b border-border last:border-b-0">
-                        <td className="px-4 py-3 font-semibold">{firstName || '-'}</td>
-                        <td className="px-4 py-3 font-semibold">{lastName || '-'}</td>
-                        <td className="px-4 py-3 text-muted-foreground">{p.email || '-'}</td>
-                        <td className="px-4 py-3 font-mono whitespace-nowrap">
-                          {formatRegistrationDate(p.purchasedAt)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="overflow-x-auto rounded-[16px] border border-border bg-card">
+                <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-border">
+                      <th
+                        scope="col"
+                        className="type-label px-4 py-3 font-medium text-muted-foreground"
+                      >
+                        Prenume
+                      </th>
+                      <th
+                        scope="col"
+                        className="type-label px-4 py-3 font-medium text-muted-foreground"
+                      >
+                        Nume
+                      </th>
+                      <th
+                        scope="col"
+                        className="type-label px-4 py-3 font-medium text-muted-foreground"
+                      >
+                        Email
+                      </th>
+                      <th
+                        scope="col"
+                        className="type-label px-4 py-3 font-medium text-muted-foreground"
+                      >
+                        Data înscrierii
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedParticipants.map((p) => {
+                      const { firstName, lastName } = getParticipantNames(p);
+                      return (
+                        <tr key={p.ticketId} className="border-b border-border last:border-b-0">
+                          <td className="px-4 py-3 font-semibold">{firstName || '-'}</td>
+                          <td className="px-4 py-3 font-semibold">{lastName || '-'}</td>
+                          <td className="px-4 py-3 text-muted-foreground">{p.email || '-'}</td>
+                          <td className="px-4 py-3 font-mono whitespace-nowrap">
+                            {formatRegistrationDate(p.purchasedAt)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                ariaLabel="Paginare participanți"
+              />
+            </>
           )}
         </div>
       )}

@@ -8,6 +8,7 @@ import {
   type AdminUserStatus,
 } from '@/api/flask';
 import { ErrorState, FormAlert, LoadingText } from '@/components/PageState';
+import { Pagination } from '@/components/Pagination';
 import { Seo } from '@/components/Seo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,8 @@ import { Field, FieldLabel, Input } from '@/components/ui/field';
 import { useAuth } from '@/hooks/useAuth';
 import { useFetch } from '@/hooks/useFetch';
 import { cn } from '@/lib/utils';
+
+const PER_PAGE = 20;
 
 const ROLE_FILTERS: { value: AdminUserRole | ''; label: string }[] = [
   { value: '', label: 'Toți' },
@@ -42,16 +45,31 @@ export function AdminUsersPage() {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<AdminUserRole | ''>('');
+  const [page, setPage] = useState(1);
   // Statusurile schimbate pe pagină, ca rândul să se actualizeze fără reîncărcarea listei.
   const [changed, setChanged] = useState<Record<string, AdminUserStatus>>({});
 
   // Căutăm abia după ce utilizatorul s-a oprit din scris.
   useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(search.trim()), 300);
+    const timer = window.setTimeout(() => {
+      const trimmed = search.trim();
+      if (trimmed !== query) {
+        setQuery(trimmed);
+        setPage(1);
+      }
+    }, 300);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, query]);
 
   const users = useFetch(() => flaskAdminUsers.list(query, role), `admin-users-${role}-${query}`);
+
+  const totalPages =
+    users.status === 'success' ? Math.max(1, Math.ceil(users.data.length / PER_PAGE)) : 1;
+  const currentPage = Math.min(page, totalPages);
+  const paginatedUsers =
+    users.status === 'success'
+      ? users.data.slice((currentPage - 1) * PER_PAGE, currentPage * PER_PAGE)
+      : [];
 
   return (
     <div className="mx-auto grid max-w-[1200px] gap-6 px-4 py-16 md:px-8">
@@ -82,7 +100,10 @@ export function AdminUsersPage() {
               size="sm"
               variant={f.value === role ? 'primary' : 'outline'}
               aria-pressed={f.value === role}
-              onClick={() => setRole(f.value)}
+              onClick={() => {
+                setRole(f.value);
+                setPage(1);
+              }}
             >
               {f.label}
             </Button>
@@ -99,42 +120,51 @@ export function AdminUsersPage() {
           Nu am găsit niciun utilizator.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-[16px] border border-border bg-card">
-          <table className="w-full min-w-[900px] border-collapse text-left text-sm">
-            <thead className="text-muted-foreground">
-              <tr className="border-b border-border">
-                <th scope="col" className="p-4 font-semibold">
-                  Nume și prenume
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Email
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Rol
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Status
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Data înregistrării
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Acțiune
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.data.map((u) => (
-                <UserRow
-                  key={u.id}
-                  user={{ ...u, status: changed[u.id] ?? u.status }}
-                  isMe={u.id === me?.id}
-                  onChanged={(status) => setChanged((c) => ({ ...c, [u.id]: status }))}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="overflow-x-auto rounded-[16px] border border-border bg-card">
+            <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+              <thead className="text-muted-foreground">
+                <tr className="border-b border-border">
+                  <th scope="col" className="p-4 font-semibold">
+                    Nume și prenume
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Email
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Rol
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Status
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Data înregistrării
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Acțiune
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedUsers.map((u) => (
+                  <UserRow
+                    key={u.id}
+                    user={{ ...u, status: changed[u.id] ?? u.status }}
+                    isMe={u.id === me?.id}
+                    onChanged={(status) => setChanged((c) => ({ ...c, [u.id]: status }))}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            ariaLabel="Paginare utilizatori"
+          />
+        </>
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import {
   type OrganizerRequestStatus,
 } from '@/api/flask';
 import { ErrorState, FormAlert, LoadingText } from '@/components/PageState';
+import { Pagination } from '@/components/Pagination';
 import { Seo } from '@/components/Seo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,7 @@ import { refreshPendingRequestCount } from '@/hooks/usePendingRequestCount';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
+const PER_PAGE = 20;
 const MAX_REASON = 300;
 
 const STATUS: Record<
@@ -41,7 +43,8 @@ const ROW_STATUS: Record<OrganizerRequestStatus, string> = {
 /** #59 Cererile de organizator: lista, aprobarea și respingerea. */
 export function AdminRequestsPage() {
   const [status, setStatus] = useState<OrganizerRequestStatus>('in_asteptare');
-  // Bumped after each approval/rejection so the list reloads.
+  const [page, setPage] = useState(1);
+  // Bumped after each approval/rejection so the list reloads on the same page.
   const [version, setVersion] = useState(0);
   const requests = useFetch(
     () => flaskAdminRequests.list(status),
@@ -52,6 +55,14 @@ export function AdminRequestsPage() {
     setVersion((v) => v + 1);
     refreshPendingRequestCount();
   };
+
+  const totalPages =
+    requests.status === 'success' ? Math.max(1, Math.ceil(requests.data.length / PER_PAGE)) : 1;
+  const currentPage = Math.min(page, totalPages);
+  const paginatedRequests =
+    requests.status === 'success'
+      ? requests.data.slice((currentPage - 1) * PER_PAGE, currentPage * PER_PAGE)
+      : [];
 
   return (
     <div className="mx-auto grid max-w-[1200px] gap-6 px-4 py-16 md:px-8">
@@ -72,7 +83,10 @@ export function AdminRequestsPage() {
             size="sm"
             variant={s === status ? 'primary' : 'outline'}
             aria-pressed={s === status}
-            onClick={() => setStatus(s)}
+            onClick={() => {
+              setStatus(s);
+              setPage(1);
+            }}
           >
             {STATUS[s].label}
           </Button>
@@ -88,42 +102,51 @@ export function AdminRequestsPage() {
           {STATUS[status].empty}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-[16px] border border-border bg-card">
-          <table className="w-full min-w-[900px] border-collapse text-left text-sm">
-            <thead className="text-muted-foreground">
-              <tr className="border-b border-border">
-                <th scope="col" className="p-4 font-semibold">
-                  Nume
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Email
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Organizație
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Mesaj
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Trimisă la
-                </th>
-                <th scope="col" className="p-4 font-semibold">
-                  Status
-                </th>
-                {status === 'in_asteptare' && (
+        <>
+          <div className="overflow-x-auto rounded-[16px] border border-border bg-card">
+            <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+              <thead className="text-muted-foreground">
+                <tr className="border-b border-border">
                   <th scope="col" className="p-4 font-semibold">
-                    Acțiuni
+                    Nume
                   </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {requests.data.map((r) => (
-                <RequestRow key={r.id} request={r} onChanged={handleChanged} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  <th scope="col" className="p-4 font-semibold">
+                    Email
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Organizație
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Mesaj
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Trimisă la
+                  </th>
+                  <th scope="col" className="p-4 font-semibold">
+                    Status
+                  </th>
+                  {status === 'in_asteptare' && (
+                    <th scope="col" className="p-4 font-semibold">
+                      Acțiuni
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedRequests.map((r) => (
+                  <RequestRow key={r.id} request={r} onChanged={handleChanged} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            ariaLabel="Paginare cereri de organizator"
+          />
+        </>
       )}
     </div>
   );
