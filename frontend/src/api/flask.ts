@@ -187,6 +187,8 @@ export interface CreateEventInput {
   capacity: number;
   imageUrl: string;
   price?: { amount: number; currency: 'RON' };
+  /** "draft" saves the event without publishing it (KAN-71). */
+  status?: 'draft' | 'published';
 }
 
 export const flaskEvents = {
@@ -214,6 +216,7 @@ export const flaskEvents = {
         numar_locuri: input.capacity,
         pret: input.price ? input.price.amount / 100 : 0,
         ...(input.imageUrl && !input.imageUrl.startsWith('data:') ? { poza: input.imageUrl } : {}),
+        ...(input.status ? { status: input.status } : {}),
       },
     })
       .then((ev) => ({ id: String(ev.id) }))

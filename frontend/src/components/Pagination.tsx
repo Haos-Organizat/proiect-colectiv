@@ -20,6 +20,7 @@ export function Pagination({
   return (
     <nav aria-label={ariaLabel} className="mt-6 flex items-center justify-center gap-4">
       <Button
+        type="button"
         variant="outline"
         size="sm"
         disabled={currentPage <= 1}
@@ -31,6 +32,7 @@ export function Pagination({
         Pagina {currentPage} din {totalPages}
       </span>
       <Button
+        type="button"
         variant="outline"
         size="sm"
         disabled={currentPage >= totalPages}

@@ -107,7 +107,8 @@ interface RawEventResponse {
   organizatie?: string;
   organizatie_id?: number | string | null;
   creator_id?: number | string | null;
-  status?: EventStatus | 'activ' | 'anulat' | 'inactiv';
+  este_trecut?: boolean;
+  status?: EventStatus | 'activ' | 'anulat' | 'inactiv' | 'ciorna';
   isRegistered?: boolean;
   este_inscris?: boolean;
   userTicketId?: string | null;
@@ -116,7 +117,8 @@ interface RawEventResponse {
 }
 
 export interface EventDetailView extends Omit<EventDetail, 'status'> {
-  status: EventStatus | 'activ' | 'anulat' | 'inactiv';
+  isPast: boolean;
+  status: EventStatus | 'activ' | 'anulat' | 'inactiv' | 'ciorna';
   isRegistered: boolean;
   userTicketId: string | null;
 }
@@ -196,6 +198,7 @@ function normalizeEventDetail(raw: RawEventResponse, currentUserId?: string): Ev
     description,
     organizer: { id: organizerId, name: organizerName },
     status: raw.status ?? 'published',
+    isPast: Boolean(raw.este_trecut),
     isRegistered,
     userTicketId,
   };
@@ -235,10 +238,13 @@ export function EventDetailPage() {
   // After a successful cancel, show the cancelled state at once (the server agrees on reload).
   const e: EventDetailView = cancelledId === base.id ? { ...base, status: 'anulat' } : base;
   const isCancelled = e.status === 'cancelled' || e.status === 'anulat' || e.status === 'inactiv';
-  const isPast = new Date(e.startsAt) <= new Date();
+  const endReference = e.endsAt && e.endsAt !== e.startsAt ? e.endsAt : e.startsAt;
+  const isPast = e.isPast || new Date(endReference) <= new Date();
+  const isDraft = e.status === 'draft' || e.status === 'ciorna';
   const canCancel =
     user != null &&
     !isCancelled &&
+    !isDraft &&
     !isPast &&
     (user.role === 'admin' || (user.role === 'organizer' && e.organizer.id === user.id));
   const locationLabel = formatLocation(e.venue, e.city);
@@ -276,18 +282,28 @@ export function EventDetailPage() {
           <p className="mx-auto max-w-[1200px] px-4 py-3 font-semibold md:px-8">Eveniment anulat</p>
         </div>
       )}
+      {!isCancelled && isPast && (
+        <div role="status" className="border-b border-border bg-card">
+          <p className="mx-auto max-w-[1200px] px-4 py-3 font-semibold md:px-8">
+            This event has already taken place
+          </p>
+        </div>
+      )}
       <div className="surface-ink">
         <div className="mx-auto grid max-w-[1200px] gap-8 px-4 py-10 md:grid-cols-[1.2fr_1fr] md:items-end md:px-8 md:py-16">
           <div className="grid content-start gap-4">
             <p className="flex flex-wrap gap-2">
               <Badge variant="primary">{CATEGORY_LABELS[e.category]}</Badge>
               {isCancelled && <Badge variant="muted">Cancelled</Badge>}
-              {!isCancelled && e.ticketsLeft === 0 && <Badge variant="solid">Sold out</Badge>}
+              {!isCancelled && isPast && <Badge variant="muted">Event ended</Badge>}
+              {!isCancelled && !isPast && e.ticketsLeft === 0 && (
+                <Badge variant="solid">Sold out</Badge>
+              )}
             </p>
             <h1 className="type-h1">{e.title}</h1>
             <p className="text-muted-foreground">by {e.organizer.name}</p>
             <div className="grid justify-items-start gap-3 pt-2">
-              <FavoriteButton event={favoriteSummary} variant="button" />
+              {!isDraft && <FavoriteButton event={favoriteSummary} variant="button" />}
               {favoriteError && <FormAlert>{favoriteError}</FormAlert>}
             </div>
           </div>
@@ -316,7 +332,7 @@ export function EventDetailPage() {
           </div>
         </div>
         <aside className="grid gap-4 md:sticky md:top-24 md:self-start">
-          <PurchaseCard event={e} />
+          {isDraft ? <DraftNotice eventId={e.id} /> : <PurchaseCard event={e} />}
           {canCancel && <CancelEventSection event={e} onCancelled={() => setCancelledId(e.id)} />}
         </aside>
       </div>
@@ -367,6 +383,25 @@ function Fact({ icon: Icon, label, value }: { icon: typeof MapPin; label: string
         {label}
       </dt>
       <dd className="font-mono font-medium">{value}</dd>
+    </div>
+  );
+}
+
+/** Shown instead of registration while the event is a draft (only its creator and admins see it). */
+function DraftNotice({ eventId }: { eventId: string }) {
+  return (
+    <div
+      role="status"
+      className="grid gap-5 rounded-[16px] border border-border bg-card p-5 text-card-foreground"
+    >
+      <p className="type-h3">Draft</p>
+      <p className="text-muted-foreground">
+        This event is a draft. Visitors can&apos;t see it and nobody can register yet. Publish it
+        when it&apos;s ready.
+      </p>
+      <Button variant="outline" asChild>
+        <Link to={`/organizer/events/${encodeURIComponent(eventId)}/edit`}>Edit draft</Link>
+      </Button>
     </div>
   );
 }
@@ -458,7 +493,11 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
         const found = tickets.find(
           (t) =>
             (t.event.id === event.id || t.event.slug === event.slug) &&
-            (t.status === 'valid' || (t.status as string) === 'activa'),
+            (t.status === 'valid' ||
+              t.status === 'used' ||
+              (t.status as string) === 'activa' ||
+              (t.status as string) === 'folosita' ||
+              (t.status as string) === 'utilizata'),
         );
         if (found) setMatchedTicket(found);
       })
@@ -512,7 +551,9 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
 
   const isCancelled =
     event.status === 'cancelled' || event.status === 'anulat' || event.status === 'inactiv';
-  const isPast = new Date(event.startsAt) <= new Date();
+  const endReference =
+    event.endsAt && event.endsAt !== event.startsAt ? event.endsAt : event.startsAt;
+  const isPast = event.isPast || new Date(endReference) <= new Date();
   const isOwnEvent = Boolean(
     user && event.organizer.id && String(event.organizer.id) === String(user.id),
   );
@@ -570,18 +611,18 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
     );
   }
 
-  // 2. Already registered: status button and link to ticket
+  // 2. Already registered: status button and link to ticket (#31)
   if (isRegistered) {
     return (
       <div className={shell}>
-        <p className="type-h3">You're registered</p>
+        <p className="type-h3">Ești deja înscris</p>
         <p className="text-muted-foreground">
           {emailedTo
             ? `Your spot is confirmed. We also sent your QR ticket to ${emailedTo}.`
             : 'Your spot for this event is confirmed.'}
         </p>
         <Button type="button" disabled>
-          <CheckCircle weight="bold" /> You're registered
+          <CheckCircle weight="bold" /> Ești deja înscris
         </Button>
         <Button variant="outline" asChild>
           <Link to={ticketHref}>

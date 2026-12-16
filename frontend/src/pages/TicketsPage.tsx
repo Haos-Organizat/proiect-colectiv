@@ -158,10 +158,7 @@ function TicketSection({
   const [page, setPage] = useState(1);
   const totalPages = Math.max(1, Math.ceil(tickets.length / PER_PAGE));
   const currentPage = Math.min(page, totalPages);
-  const paginatedTickets = tickets.slice(
-    (currentPage - 1) * PER_PAGE,
-    currentPage * PER_PAGE,
-  );
+  const paginatedTickets = tickets.slice((currentPage - 1) * PER_PAGE, currentPage * PER_PAGE);
 
   return (
     <section className="mb-12" aria-labelledby={id}>

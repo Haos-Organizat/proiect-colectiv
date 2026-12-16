@@ -52,11 +52,14 @@ export function AdminUsersPage() {
   // Căutăm abia după ce utilizatorul s-a oprit din scris.
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setQuery(search.trim());
-      setPage(1);
+      const trimmed = search.trim();
+      if (trimmed !== query) {
+        setQuery(trimmed);
+        setPage(1);
+      }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, query]);
 
   const users = useFetch(() => flaskAdminUsers.list(query, role), `admin-users-${role}-${query}`);
 

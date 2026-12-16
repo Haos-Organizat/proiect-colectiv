@@ -2,7 +2,6 @@ from typing import Any
 
 
 class CereriOrganizatorRepository:
-
     TABLE = "organizer_requests"
 
     def __init__(self, supabase_client: Any) -> None:

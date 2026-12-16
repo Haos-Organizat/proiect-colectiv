@@ -44,7 +44,8 @@ def calculeaza_statistici(
 
     per_event: list[dict[str, Any]] = []
     for ev in events:
-        if str(ev.get("status", "")).strip().lower() == "anulat":
+        # Evenimentele anulate și ciornele (nepublicate) nu intră în statistici.
+        if str(ev.get("status", "")).strip().lower() in ("anulat", "ciorna", "draft"):
             continue
         c = counts.get(str(ev.get("id")), {"registered": 0, "present": 0})
         start = _parse(ev.get("start_time"))
