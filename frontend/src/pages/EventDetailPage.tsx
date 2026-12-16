@@ -479,7 +479,11 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
         const found = tickets.find(
           (t) =>
             (t.event.id === event.id || t.event.slug === event.slug) &&
-            (t.status === 'valid' || (t.status as string) === 'activa'),
+            (t.status === 'valid' ||
+              t.status === 'used' ||
+              (t.status as string) === 'activa' ||
+              (t.status as string) === 'folosita' ||
+              (t.status as string) === 'utilizata'),
         );
         if (found) setMatchedTicket(found);
       })
@@ -591,18 +595,18 @@ function PurchaseCard({ event }: { event: EventDetailView }) {
     );
   }
 
-  // 2. Already registered: status button and link to ticket
+  // 2. Already registered: status button and link to ticket (#31)
   if (isRegistered) {
     return (
       <div className={shell}>
-        <p className="type-h3">You're registered</p>
+        <p className="type-h3">Ești deja înscris</p>
         <p className="text-muted-foreground">
           {emailedTo
             ? `Your spot is confirmed. We also sent your QR ticket to ${emailedTo}.`
             : 'Your spot for this event is confirmed.'}
         </p>
         <Button type="button" disabled>
-          <CheckCircle weight="bold" /> You're registered
+          <CheckCircle weight="bold" /> Ești deja înscris
         </Button>
         <Button variant="outline" asChild>
           <Link to={ticketHref}>
