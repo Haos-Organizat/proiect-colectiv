@@ -13,6 +13,11 @@ from typing import Any
 from backend.application.participanti.service import ParticipantiService
 from backend.application.tickets.service import TicketService
 from backend.infrastructure.evenimente_repository import EvenimentRepository
+from backend.infrastructure.image_storage import (
+    MAX_IMAGE_BYTES,
+    EventImageStorage,
+    ImageUploadError,
+)
 from backend.infrastructure.participanti_repository import ParticipantiRepository
 from backend.infrastructure.tickets_repository import TicketRepository
 from flask import Blueprint, jsonify, request
@@ -79,6 +84,13 @@ def _participanti_repo() -> ParticipantiRepository:
 
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
     return ParticipantiRepository(supabase_obj)
+
+
+def _image_storage() -> EventImageStorage:
+    import backend.api.index as api_index
+
+    supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
+    return EventImageStorage(supabase_obj)
 
 
 # ---------------------------------------------------------------------------
@@ -308,3 +320,56 @@ def scan_event_ticket(event_id: int) -> tuple[Any, int]:
     if "error" in result:
         return jsonify({"error": result["error"]}), int(result["code"])
     return jsonify(result["result"]), int(result["code"])
+
+
+@organizer_bp.route("/api/organizer/uploads", methods=["POST"])
+@organizer_required
+def upload_event_image() -> tuple[Any, int]:
+    """POST /api/organizer/uploads: upload an event cover photo (JPG, JPEG, PNG; max 2 MB)."""
+    uploaded = request.files.get("file")
+    if uploaded is None or not uploaded.filename:
+        msg = "Alege o imagine (JPG, JPEG sau PNG)."
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "validation_error",
+                        "message": msg,
+                        "fields": {"file": msg},
+                    }
+                }
+            ),
+            422,
+        )
+
+    # Read at most MAX_IMAGE_BYTES + 1 bytes so oversized uploads fail fast with 413.
+    data = uploaded.stream.read(MAX_IMAGE_BYTES + 1)
+    user_id = getattr(current_user, "id", None)
+    storage = _image_storage()
+    try:
+        public_url = storage.upload(
+            filename=uploaded.filename,
+            content_type=uploaded.mimetype or "",
+            data=data,
+            owner_id=int(user_id) if user_id is not None else None,
+        )
+    except ImageUploadError as exc:
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "fields": {"file": exc.message},
+                    }
+                }
+            ),
+            exc.status_code,
+        )
+
+    # If the form is replacing an unsaved upload from the same session, remove the old draft file.
+    previous_url = (request.form.get("previousUrl") or "").strip()
+    if previous_url and previous_url != public_url and user_id is not None:
+        storage.delete_by_url(previous_url, required_owner_id=int(user_id))
+
+    return jsonify({"url": public_url}), 201

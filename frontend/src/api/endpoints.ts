@@ -127,9 +127,10 @@ export const organizerApi = {
         }).then(() => undefined)
       : flaskEvents.cancel(id),
 
-  uploadImage: (file: File) => {
+  uploadImage: (file: File, previousUrl?: string) => {
     const form = new FormData();
     form.append('file', file);
+    if (previousUrl) form.append('previousUrl', previousUrl);
     return request<{ url: string }>('/organizer/uploads', { method: 'POST', body: form });
   },
   participants: (id: string, q?: string) => {

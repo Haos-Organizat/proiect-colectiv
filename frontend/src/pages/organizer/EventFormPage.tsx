@@ -20,6 +20,9 @@ import { EVENT_CATEGORIES, type OrganizerEvent } from '@/types/api';
 import { eventFormSchema, type EventFormInput } from '@/types/schemas';
 
 const TIME_ZONE = 'Europe/Bucharest';
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png']);
+const ALLOWED_IMAGE_EXT = /\.(jpe?g|png)$/i;
 
 function todayKey() {
   const d = new Date();
@@ -127,6 +130,7 @@ function EventForm({ event }: { event?: OrganizerEvent }) {
   const navigate = useNavigate();
   const [formError, setFormError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [sessionUploadUrl, setSessionUploadUrl] = useState<string | null>(null);
   const [isFree, setIsFree] = useState(event ? event.price.amount === 0 : false);
   const [submitting, setSubmitting] = useState<EventPayload['status'] | 'cancel' | null>(null);
 
@@ -167,19 +171,21 @@ function EventForm({ event }: { event?: OrganizerEvent }) {
 
   const onImage = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setError('imageUrl', { message: 'Choose an image file (JPG, PNG or WebP).' });
+    if (!ALLOWED_IMAGE_TYPES.has(file.type) || !ALLOWED_IMAGE_EXT.test(file.name)) {
+      setError('imageUrl', { message: 'Formate permise: JPG, JPEG, PNG.' });
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('imageUrl', { message: 'Images must be under 5 MB.' });
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError('imageUrl', { message: 'Imaginea trebuie să aibă cel mult 2 MB.' });
       return;
     }
     setUploading(true);
     clearErrors('imageUrl');
     try {
-      const { url } = await organizerApi.uploadImage(file);
+      const { url } = await organizerApi.uploadImage(file, sessionUploadUrl ?? undefined);
+      setSessionUploadUrl(url);
       setValue('imageUrl', url, { shouldValidate: true });
     } catch (err) {
       setError('imageUrl', {
@@ -305,16 +311,14 @@ function EventForm({ event }: { event?: OrganizerEvent }) {
               {uploading ? 'Uploading' : imageUrl ? 'Replace photo' : 'Upload photo'}
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                 className="sr-only"
                 onChange={onImage}
                 disabled={uploading}
                 aria-invalid={errors.imageUrl ? true : undefined}
               />
             </label>
-            <FieldHint>
-              Landscape works best, at least 1200 px wide. JPG, PNG or WebP under 5 MB.
-            </FieldHint>
+            <FieldHint>Formate permise: JPG, JPEG, PNG. Mărime maximă: 2 MB.</FieldHint>
             <FieldError />
           </Field>
         </Section>
