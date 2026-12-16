@@ -222,6 +222,7 @@ class EvenimentService:
         details["organizatie"] = organizatie
         details["este_inscris"] = este_inscris
         details["bilet_id"] = bilet_id
+        details["este_trecut"] = self._este_trecut(ev.data_ora, ev.data_sfarsit)
         details["este_favorit"] = este_favorit
         return {"eveniment": details, "code": 200}
 
@@ -305,6 +306,8 @@ class EvenimentService:
         for ev in evenimente:
             if ev.status == "anulat" or este_ciorna(ev.status):
                 continue
+            if self._este_trecut(ev.data_ora, ev.data_sfarsit, now=now):
+                continue
             if allowed_cats and ev.categorie.strip().lower() not in allowed_cats:
                 continue
             if canonical_period is None or (
@@ -368,11 +371,14 @@ class EvenimentService:
         to_validate = {**data, "pret": parsed_pret} if parsed_pret is not None else data
         errors = EvenimentValidator.validate(to_validate)
         if errors:
+            if "data_sfarsit" in errors:
+                errors["endsAt"] = errors["data_sfarsit"]
             return {"errors": errors, "code": 400}
 
         raw_locuri = (
             data.get("numar_locuri") if data.get("numar_locuri") is not None else data.get("locuri")
         )
+        raw_end = data.get("data_sfarsit") or data.get("endsAt")
 
         # organizatie_id și creator_id se iau exclusiv din utilizatorul autentificat;
         # dacă apar în cerere, sunt ignorate. Statusul inițial este "activ", sau
@@ -383,6 +389,7 @@ class EvenimentService:
             descriere=str(data.get("descriere", "")).strip(),
             categorie=str(data.get("categorie", "")).strip(),
             data_ora=str(data.get("data_ora", "")).strip(),
+            data_sfarsit=str(raw_end).strip() if raw_end else None,
             loc=str(data.get("loc", "")).strip(),
             numar_locuri=int(raw_locuri),  # type: ignore[arg-type]
             organizatie_id=self.organizatie_id,
@@ -396,13 +403,31 @@ class EvenimentService:
         return {"eveniment": saved_ev.to_dict(), "code": 201}
 
     @staticmethod
-    def _este_trecut(data_ora: str) -> bool:
-        try:
-            dt = datetime.fromisoformat(data_ora.strip())
-        except (ValueError, TypeError, AttributeError):
+    def _este_trecut(
+        data_ora: str,
+        data_sfarsit: str | None = None,
+        now: datetime | None = None,
+    ) -> bool:
+        target_raw = (
+            data_sfarsit.strip()
+            if isinstance(data_sfarsit, str) and data_sfarsit.strip()
+            else data_ora
+        )
+        dt = _parse_event_datetime(target_raw)
+        if dt is None:
             return False
-        now = datetime.now(UTC) if dt.tzinfo is not None else datetime.now()
-        return dt <= now
+
+        if now is not None:
+            if dt.tzinfo is not None and now.tzinfo is None:
+                ref_now = now.replace(tzinfo=_get_reference_tz() or UTC)
+            elif dt.tzinfo is None and now.tzinfo is not None:
+                ref_now = now.replace(tzinfo=None)
+            else:
+                ref_now = now
+        else:
+            ref_now = datetime.now(UTC) if dt.tzinfo is not None else datetime.now()
+
+        return dt <= ref_now
 
     def inscrie(
         self,
@@ -617,7 +642,12 @@ class EvenimentService:
         raw_cat = data.get("categorie") or data.get("category") or ev.categorie
         mapped_cat = cat_aliases.get(str(raw_cat).strip().lower(), str(raw_cat))
 
-        normalized = {
+        has_end_field = "data_sfarsit" in data or "endsAt" in data
+        raw_end = (
+            (data.get("data_sfarsit") or data.get("endsAt")) if has_end_field else ev.data_sfarsit
+        )
+
+        normalized: dict[str, Any] = {
             "titlu": data.get("titlu") or data.get("title") or ev.titlu,
             "descriere": data.get("descriere") or data.get("description") or ev.descriere,
             "categorie": mapped_cat,
@@ -625,6 +655,9 @@ class EvenimentService:
             "loc": loc_val or ev.loc,
             "numar_locuri": raw_locuri,
         }
+        if raw_end is not None and str(raw_end).strip():
+            normalized["data_sfarsit"] = str(raw_end).strip()
+
         if "poza" in data or "imageUrl" in data:
             normalized["poza"] = data.get("poza") or data.get("imageUrl")
         elif ev.poza:
@@ -647,6 +680,8 @@ class EvenimentService:
         if errors:
             if "data_ora" in errors:
                 errors["date"] = errors["data_ora"]
+            if "data_sfarsit" in errors:
+                errors["endsAt"] = errors["data_sfarsit"]
             if "loc" in errors:
                 errors["venue"] = errors["loc"]
             if "numar_locuri" in errors:
@@ -659,6 +694,8 @@ class EvenimentService:
         ev.descriere = str(normalized["descriere"]).strip()
         ev.categorie = str(normalized["categorie"]).strip()
         ev.data_ora = str(normalized["data_ora"]).strip()
+        if has_end_field:
+            ev.data_sfarsit = str(raw_end).strip() if raw_end else None
         ev.loc = str(normalized["loc"]).strip()
         ev.numar_locuri = int(raw_locuri)
         if "poza" in normalized:
