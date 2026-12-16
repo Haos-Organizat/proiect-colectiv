@@ -133,7 +133,7 @@ INSCRIERE_ERORI: dict[str, tuple[str, int]] = {
     "anulat": ("Evenimentul a fost anulat. Înscrierile nu mai sunt posibile.", 409),
     "ciorna": ("Evenimentul nu este încă publicat. Înscrierile nu sunt posibile.", 409),
     "trecut": ("Evenimentul a avut deja loc. Înscrierile s-au închis.", 409),
-    "deja_inscris": ("Ești deja înscris la acest eveniment.", 409),
+    "deja_inscris": ("Ești deja înscris", 409),
     "locuri_epuizate": ("Locuri epuizate.", 409),
 }
 
