@@ -146,12 +146,14 @@ class EvenimentService:
         organizatie_id: int | None = None,
         favorite_repository: Any = None,
         email_sender: Callable[..., None] | None = None,
+        image_deleter: Callable[[str], Any] | None = None,
     ) -> None:
         self.eveniment_repository = eveniment_repository
         self.creator_id = creator_id
         self.organizatie_id = organizatie_id if organizatie_id is not None else creator_id
         self.favorite_repository = favorite_repository
         self.email_sender = email_sender
+        self.image_deleter = image_deleter
 
     def _get_participanti_activi(self, event_id: int) -> list[dict[str, str]]:
         fn = getattr(self.eveniment_repository, "get_participanti_activi", None)
@@ -562,6 +564,7 @@ class EvenimentService:
         old_data_ora = str(ev.data_ora or "")
         old_loc = str(ev.loc or "")
         old_status = str(ev.status or "")
+        old_poza = str(ev.poza or "").strip() or None
 
         if is_cancel_only:
             ev.status = "anulat"
@@ -666,6 +669,10 @@ class EvenimentService:
             ev.status = status_nou
 
         updated_ev = self.eveniment_repository.update(ev)
+
+        new_poza = str(updated_ev.poza or "").strip() or None
+        if old_poza and old_poza != new_poza and self.image_deleter is not None:
+            self.image_deleter(old_poza)
 
         if updated_ev.status == "anulat" and old_status != "anulat":
             participanti = self._get_participanti_activi(event_id)

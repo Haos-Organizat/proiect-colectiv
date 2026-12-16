@@ -23,7 +23,7 @@ A working reference already exists: `frontend/src/api/mock/server.ts` implements
 | `GET /api/organizer/statistici` (attendance stats, KAN-63) | ✅ | connected: Organizer > Statistici |
 | `GET /api/me/tickets/:id` | ❌ | same |
 | `GET /api/organizer/events`, `GET/PATCH /api/organizer/events/:id` | ❌ | same |
-| `POST /api/organizer/uploads` | ❌ | photo upload fails; the photo is optional |
+| `POST /api/organizer/uploads` | ✅ | connected (JPG, JPEG, PNG; max 2 MB; deletes old file on replace) |
 
 The implemented endpoints use the backend team's own field names (snake_case and Romanian, see section 3a). The frontend adapts to them in `frontend/src/api/flask.ts`, so **do not rename them** without updating that file. For endpoints still to build, sections 3b onwards describe what the frontend expects; if you prefer the snake_case/Romanian style for those too, agree on the shape with the frontend first and add an adapter next to the existing ones.
 
@@ -329,9 +329,10 @@ Door check-in by QR code or manual ticket code (KAN-60 / #42). Runs atomically (
 - **401** logged out, **403** not the event creator or an admin, **404** unknown event, **409** `event_cancelled` if the event was cancelled, **422** empty code (`fields.code`).
 
 #### `POST /api/organizer/uploads`
-Cover photo picker in the event form. `multipart/form-data` with one field `file`.
-- Accept `image/jpeg`, `image/png`, `image/webp`, max 5 MB → otherwise `422` / `413 file_too_large` with `fields.file`.
-- Store it (Supabase Storage bucket, public read) and return its public URL.
+Cover photo picker in the event form (#14). `multipart/form-data` with field `file` (and optional `previousUrl` for replacing an unsaved upload in the same form session).
+- Accept `image/jpeg` (`.jpg`, `.jpeg`) and `image/png` (`.png`), max 2 MB -> otherwise `422` (`validation_error`) / `413` (`file_too_large`) with `fields.file`.
+- Store it in the public Supabase Storage bucket `event-images` and return its public URL.
+- When replacing an event's saved photo on `PATCH /api/organizer/events/:id` (#15), the previous file in `event-images` is automatically deleted after the update succeeds.
 - **201** `{ "url": "https://..." }`
 
 ---
