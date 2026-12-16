@@ -101,6 +101,8 @@ export interface Participant {
   code: string;
   status: string;
   purchasedAt: string;
+  firstName?: string;
+  lastName?: string;
   holderName: string;
   email: string;
 }
@@ -130,8 +132,12 @@ export const organizerApi = {
     form.append('file', file);
     return request<{ url: string }>('/organizer/uploads', { method: 'POST', body: form });
   },
-  participants: (id: string) =>
-    request<Participant[]>(`/organizer/events/${encodeURIComponent(id)}/participants`),
+  participants: (id: string, q?: string) => {
+    const query = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+    return request<Participant[]>(
+      `/organizer/events/${encodeURIComponent(id)}/participants${query}`,
+    );
+  },
   /** KAN-60 (#42): event info and live checked-in counters for door scanning. */
   scanSummary: (id: string) =>
     request<EventScanSummary>(`/organizer/events/${encodeURIComponent(id)}/scan`),

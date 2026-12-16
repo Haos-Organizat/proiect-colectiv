@@ -304,6 +304,14 @@ Edit form ("Save changes", "Save draft", "Publish") and "Cancel event". Body is 
 - Cancelling: set `status: "cancelled"`, mark all its tickets `cancelled`, and **email every ticket holder**. Refunds are out of scope until payments exist.
 - **200** the updated `OrganizerEvent`.
 
+#### `GET /api/organizer/events/:id/participants?q=`
+Participant list for an event (#36). Accessible only to the event creator and admins.
+- Only returns active registrations (`activa`, `folosita`, `utilizata`); cancelled registrations (`anulata`) are excluded.
+- Optional `?q=` (or `?cauta=`) filters case- and diacritics-insensitively by first name, last name, or email.
+- Sorted by `purchasedAt` descending.
+- **200** `Participant[]`: `{ ticketId, code, status, purchasedAt, firstName, lastName, holderName, email }`.
+- **401** logged out, **403** not the event creator or an admin, **404** unknown event.
+
 #### `GET /api/organizer/events/:id/scan`
 Door check-in page initial load (KAN-60 / #42). Accessible only to the event creator and admins.
 - **200** `{ event: { id, title, startsAt, venue, status }, checkedIn, totalRegistered }`.

@@ -10,8 +10,10 @@ from datetime import datetime, timedelta
 from functools import wraps
 from typing import Any
 
+from backend.application.participanti.service import ParticipantiService
 from backend.application.tickets.service import TicketService
 from backend.infrastructure.evenimente_repository import EvenimentRepository
+from backend.infrastructure.participanti_repository import ParticipantiRepository
 from backend.infrastructure.tickets_repository import TicketRepository
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
@@ -70,6 +72,13 @@ def _ticket_repo() -> TicketRepository:
 
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
     return TicketRepository(supabase_obj)
+
+
+def _participanti_repo() -> ParticipantiRepository:
+    import backend.api.index as api_index
+
+    supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
+    return ParticipantiRepository(supabase_obj)
 
 
 # ---------------------------------------------------------------------------
@@ -250,51 +259,21 @@ def list_organizer_events() -> tuple[Any, int]:
 def list_participants(event_id: int) -> tuple[Any, int]:
     """
     GET /api/organizer/events/<id>/participants
-    Returns the list of ticket holders for a given event.
+    Returns active registrations for a given event (excluding cancelled ones).
+    Supports optional search via `?q=` or `?cauta=`.
     Only accessible to the event creator or an admin.
     """
-    repo = _repo()
-    user_id = getattr(current_user, "id", None)
-    role = getattr(current_user, "role", "")
-
-    if repo.supabase is None:
-        return jsonify([]), 200
-
-    # Ownership check
-    ev_resp = repo.supabase.table("events").select("organizer_id").eq("id", event_id).execute()
-    ev_rows = getattr(ev_resp, "data", None) or []
-    if not ev_rows:
-        return jsonify({"error": {"code": "not_found", "message": "Event not found."}}), 404
-    if role != "admin" and str(ev_rows[0].get("organizer_id")) != str(user_id):
-        return jsonify({"error": {"code": "forbidden", "message": "Access denied."}}), 403
-
-    # Fetch tickets joined with users
-    t_resp = (
-        repo.supabase.table("tickets")
-        .select("id, code, status, purchased_at, users(first_name, last_name, email)")
-        .eq("event_id", event_id)
-        .execute()
+    search = request.args.get("q") or request.args.get("cauta") or ""
+    service = ParticipantiService(_participanti_repo())
+    result = service.list_participants(
+        event_id,
+        user_id=getattr(current_user, "id", None),
+        user_role=getattr(current_user, "role", None),
+        search=search,
     )
-    tickets = getattr(t_resp, "data", None) or []
-
-    result = []
-    for t in tickets:
-        user_info = t.get("users") or {}
-        holder_name = (
-            f"{user_info.get('first_name', '')} {user_info.get('last_name', '')}"
-        ).strip()
-        result.append(
-            {
-                "ticketId": str(t.get("id", "")),
-                "code": t.get("code", ""),
-                "status": t.get("status", ""),
-                "purchasedAt": t.get("purchased_at", ""),
-                "holderName": holder_name,
-                "email": user_info.get("email", ""),
-            }
-        )
-
-    return jsonify(result), 200
+    if "error" in result:
+        return jsonify({"error": result["error"]}), int(result["code"])
+    return jsonify(result["participants"]), int(result["code"])
 
 
 @organizer_bp.route("/api/organizer/events/<int:event_id>/scan", methods=["GET"])
