@@ -130,13 +130,26 @@ class EvenimentRepository:
         if owner_id is not None and int(owner_id) == int(user_id):
             return {"rezultat": "este_organizator"}
         bilete = self.get_inscrieri_by_eveniment(event_id)
-        if any(int(b.get("user_id", -1)) == int(user_id) for b in bilete):
+        existent = next(
+            (b for b in bilete if int(b.get("user_id", -1)) == int(user_id)),
+            None,
+        )
+        if existent is not None and str(existent.get("status", "")).strip().lower() != "anulata":
             return {"rezultat": "deja_inscris"}
-        if any(b.get("code") == cod for b in self._local_inscrieri):
-            return {"rezultat": "cod_duplicat"}
-        active = sum(1 for b in bilete if b.get("status") == "activa")
+        active = sum(
+            1
+            for b in bilete
+            if str(b.get("status", "")).strip().lower() in self.ACTIVE_TICKET_STATUSES
+        )
         if active >= ev.numar_locuri:
             return {"rezultat": "locuri_epuizate"}
+        if existent is not None:
+            existent["status"] = "activa"
+            existent["cancelled_at"] = None
+            existent["purchased_at"] = datetime.now(UTC).isoformat()
+            return {"rezultat": "inscris", "reactivat": True, "bilet": existent}
+        if any(b.get("code") == cod for b in self._local_inscrieri):
+            return {"rezultat": "cod_duplicat"}
 
         bilet = {
             "id": len(self._local_inscrieri) + 1,

@@ -1,5 +1,6 @@
 from typing import Any
 
+from backend.application.evenimente.service import este_ciorna
 from backend.infrastructure.favorite_repository import FavoriteAlreadyExistsError
 
 
@@ -29,7 +30,8 @@ class FavoriteService:
         events: list[dict[str, Any]] = []
         for event_id in favorite_ids:
             ev = get_by_id_fn(event_id) if callable(get_by_id_fn) else None
-            if ev is None:
+            # Un eveniment trecut înapoi în ciornă nu mai e public, deci nu apare nici aici.
+            if ev is None or este_ciorna(ev.status):
                 continue
 
             inscrieri = get_inscrieri_fn(event_id) if callable(get_inscrieri_fn) else []
@@ -52,7 +54,7 @@ class FavoriteService:
 
         get_by_id_fn = getattr(self.eveniment_repository, "get_by_id", None)
         ev = get_by_id_fn(parsed_id) if callable(get_by_id_fn) else None
-        if ev is None:
+        if ev is None or este_ciorna(ev.status):
             return {"error": "Evenimentul nu a fost găsit.", "code": 404}
 
         if self.favorite_repository.is_favorite(user_id, parsed_id):

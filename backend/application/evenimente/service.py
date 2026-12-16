@@ -98,13 +98,42 @@ def _sort_key_data_ora(item: dict[str, Any], ref_tz: tzinfo | None) -> tuple[int
 
 INCERCARI_COD = 5
 
+# Statusul unui eveniment salvat ca ciornă: nu e public și nu primește înscrieri.
+STATUS_CIORNA = "ciorna"
+EROARE_ANULARE_CIORNA = "O ciornă nu poate fi anulată. O poți edita sau publica."
+
+
+def este_ciorna(status: Any) -> bool:
+    return str(status or "").strip().lower() in (STATUS_CIORNA, "draft")
+
+
+def _poate_vedea_ciorna(ev: Eveniment, user_id: int | None, user_role: str | None) -> bool:
+    """O ciornă o văd doar creatorul ei și adminul."""
+    if user_role == "admin":
+        return True
+    return user_id is not None and ev.creator_id is not None and int(ev.creator_id) == int(user_id)
+
+
+def _status_cerut(raw: Any) -> str | None:
+    """Statusul cerut de formular ("ciorna", "activ" sau "anulat"); None dacă e altceva."""
+    valoare = str(raw or "").strip().lower()
+    if valoare in (STATUS_CIORNA, "draft"):
+        return STATUS_CIORNA
+    if valoare in ("activ", "published"):
+        return "activ"
+    if valoare in ("anulat", "cancelled"):
+        return "anulat"
+    return None
+
+
 # Rezultatul funcției `inscrie_la_eveniment` -> (mesaj, cod HTTP).
 INSCRIERE_ERORI: dict[str, tuple[str, int]] = {
     "negasit": ("Evenimentul nu a fost găsit.", 404),
     "este_organizator": ("Ești organizatorul acestui eveniment.", 403),
     "anulat": ("Evenimentul a fost anulat. Înscrierile nu mai sunt posibile.", 409),
+    "ciorna": ("Evenimentul nu este încă publicat. Înscrierile nu sunt posibile.", 409),
     "trecut": ("Evenimentul a avut deja loc. Înscrierile s-au închis.", 409),
-    "deja_inscris": ("Ești deja înscris la acest eveniment.", 409),
+    "deja_inscris": ("Ești deja înscris", 409),
     "locuri_epuizate": ("Locuri epuizate.", 409),
 }
 
@@ -117,12 +146,14 @@ class EvenimentService:
         organizatie_id: int | None = None,
         favorite_repository: Any = None,
         email_sender: Callable[..., None] | None = None,
+        image_deleter: Callable[[str], Any] | None = None,
     ) -> None:
         self.eveniment_repository = eveniment_repository
         self.creator_id = creator_id
         self.organizatie_id = organizatie_id if organizatie_id is not None else creator_id
         self.favorite_repository = favorite_repository
         self.email_sender = email_sender
+        self.image_deleter = image_deleter
 
     def _get_participanti_activi(self, event_id: int) -> list[dict[str, str]]:
         fn = getattr(self.eveniment_repository, "get_participanti_activi", None)
@@ -130,7 +161,9 @@ class EvenimentService:
             return []
         return list(fn(int(event_id)))
 
-    def get_eveniment_by_id(self, event_id: Any, user_id: int | None = None) -> dict[str, Any]:
+    def get_eveniment_by_id(
+        self, event_id: Any, user_id: int | None = None, user_role: str | None = None
+    ) -> dict[str, Any]:
         if isinstance(event_id, bool):
             return {"error": "Evenimentul nu a fost găsit.", "code": 404}
         try:
@@ -144,6 +177,10 @@ class EvenimentService:
         get_by_id_fn = getattr(self.eveniment_repository, "get_by_id", None)
         ev: Eveniment | None = get_by_id_fn(parsed_id) if callable(get_by_id_fn) else None
         if ev is None:
+            return {"error": "Evenimentul nu a fost găsit.", "code": 404}
+
+        # O ciornă o văd doar creatorul ei și adminul; pentru ceilalți nu există.
+        if este_ciorna(ev.status) and not _poate_vedea_ciorna(ev, user_id, user_role):
             return {"error": "Evenimentul nu a fost găsit.", "code": 404}
 
         get_inscrieri_fn = getattr(self.eveniment_repository, "get_inscrieri_by_eveniment", None)
@@ -267,7 +304,7 @@ class EvenimentService:
 
         result: list[dict[str, Any]] = []
         for ev in evenimente:
-            if ev.status == "anulat":
+            if ev.status == "anulat" or este_ciorna(ev.status):
                 continue
             if self._este_trecut(ev.data_ora, ev.data_sfarsit, now=now):
                 continue
@@ -344,7 +381,8 @@ class EvenimentService:
         raw_end = data.get("data_sfarsit") or data.get("endsAt")
 
         # organizatie_id și creator_id se iau exclusiv din utilizatorul autentificat;
-        # dacă apar în cerere, sunt ignorate. Statusul inițial este "activ".
+        # dacă apar în cerere, sunt ignorate. Statusul inițial este "activ", sau
+        # "ciorna" dacă organizatorul a ales „Salvează ciorna”.
         ev = Eveniment(
             id=None,
             titlu=str(data.get("titlu", "")).strip(),
@@ -356,7 +394,7 @@ class EvenimentService:
             numar_locuri=int(raw_locuri),  # type: ignore[arg-type]
             organizatie_id=self.organizatie_id,
             creator_id=self.creator_id,
-            status="activ",
+            status=STATUS_CIORNA if _status_cerut(data.get("status")) == STATUS_CIORNA else "activ",
             poza=data.get("poza"),
             pret=round(float(parsed_pret), 2) if parsed_pret is not None else None,
         )
@@ -414,6 +452,8 @@ class EvenimentService:
         if owner_id is not None and int(owner_id) == int(user_id):
             mesaj, cod_http = INSCRIERE_ERORI["este_organizator"]
             return {"error": mesaj, "code": cod_http}
+        if este_ciorna(ev.status):
+            return {"error": INSCRIERE_ERORI["ciorna"][0], "code": 409}
         if ev.status == "anulat":
             return {"error": INSCRIERE_ERORI["anulat"][0], "code": 409}
         if self._este_trecut(ev.data_ora):
@@ -490,6 +530,8 @@ class EvenimentService:
 
         if ev.status == "anulat":
             return {"error": "Evenimentul este deja anulat.", "code": 409}
+        if este_ciorna(ev.status):
+            return {"error": EROARE_ANULARE_CIORNA, "code": 409}
         if self._este_trecut(ev.data_ora):
             return {
                 "error": "Un eveniment care a avut deja loc nu mai poate fi anulat.",
@@ -535,6 +577,11 @@ class EvenimentService:
             "cancelled",
         )
 
+        # O ciornă nu a fost publicată niciodată, deci nu are ce anula; altfel ar apărea
+        # public ca „eveniment anulat”.
+        if is_cancel_only and este_ciorna(ev.status):
+            return {"error": EROARE_ANULARE_CIORNA, "code": 409}
+
         # Evenimentele trecute nu se mai pot edita
         if not is_cancel_only and ev.data_ora and self._este_trecut(str(ev.data_ora)):
             return {"error": "Evenimentele trecute nu se mai pot edita.", "code": 400}
@@ -542,6 +589,7 @@ class EvenimentService:
         old_data_ora = str(ev.data_ora or "")
         old_loc = str(ev.loc or "")
         old_status = str(ev.status or "")
+        old_poza = str(ev.poza or "").strip() or None
 
         if is_cancel_only:
             ev.status = "anulat"
@@ -555,6 +603,14 @@ class EvenimentService:
                 email_sender=self.email_sender or send_email,
             )
             return {"eveniment": ev.to_dict(), "code": 200}
+
+        # Un eveniment publicat se poate trece înapoi în ciornă doar dacă nu are înscriși.
+        status_nou = _status_cerut(data.get("status")) if "status" in data else None
+        if status_nou == STATUS_CIORNA and not este_ciorna(ev.status) and active_tickets > 0:
+            return {
+                "error": "Evenimentul are deja înscriși și nu mai poate fi trecut în ciornă.",
+                "code": 409,
+            }
 
         venue = data.get("venue")
         city = data.get("city")
@@ -646,15 +702,14 @@ class EvenimentService:
             ev.poza = normalized["poza"]
         if parsed_pret is not None:
             ev.pret = round(float(parsed_pret), 2)
-        if "status" in data:
-            status_val = data["status"]
-            ev.status = (
-                "anulat"
-                if status_val in ("anulat", "cancelled")
-                else ("activ" if status_val == "published" else status_val)
-            )
+        if status_nou is not None:
+            ev.status = status_nou
 
         updated_ev = self.eveniment_repository.update(ev)
+
+        new_poza = str(updated_ev.poza or "").strip() or None
+        if old_poza and old_poza != new_poza and self.image_deleter is not None:
+            self.image_deleter(old_poza)
 
         if updated_ev.status == "anulat" and old_status != "anulat":
             participanti = self._get_participanti_activi(event_id)

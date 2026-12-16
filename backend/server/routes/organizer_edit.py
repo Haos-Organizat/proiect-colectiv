@@ -10,6 +10,7 @@ from typing import Any
 
 from backend.infrastructure.evenimente_repository import EvenimentRepository
 from backend.server.routes.organizer import (
+    _image_storage,
     _repo,
     _to_organizer_event,
     organizer_required,
@@ -107,7 +108,7 @@ def update_organizer_event(event_id: int) -> tuple[Any, int]:
 
     from backend.application.evenimente.service import EvenimentService
 
-    service = EvenimentService(repo)
+    service = EvenimentService(repo, image_deleter=_image_storage().delete_by_url)
     result = service.update_eveniment(
         event_id=event_id,
         data=data,
