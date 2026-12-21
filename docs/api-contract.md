@@ -187,6 +187,22 @@ Removes an event from the authenticated user's favorites.
 - **200** `{ "event_id": 1, "este_favorit": false }`.
 - **401** logged out, **404** event is not in the user's favorites.
 
+#### `GET /api/notificari` / `GET /api/notifications` (auth)
+Returns the authenticated user's in-app notifications (newest first) and unread count (KAN-72 / #54).
+- **200** `{ "notificari": [{ "id", "tip", "mesaj", "link", "citita", "created_at" }], "necitite": 0 }`.
+- **401** `{ "error": "Autentificare necesară." }` when logged out.
+- `tip` values: `cerere_noua` (to active admins -> `/admin/cereri`), `cerere_aprobata` / `cerere_respinsa` (to requester -> `/profile`), `eveniment_modificat` / `eveniment_anulat` (to active ticket holders, excluding cancelled tickets -> `/events/{id}`).
+
+#### `PATCH /api/notificari/{id}/citita` / `POST /api/notificari/{id}/citita` (auth)
+Also aliased at `/api/notifications/{id}/read`. Marks a single notification owned by the authenticated user as read.
+- **200** the updated notification object with `"citita": true`.
+- **401** logged out, **404** notification does not exist or belongs to another user.
+
+#### `POST /api/notificari/citeste-toate` / `PATCH /api/notificari/citeste-toate` (auth)
+Also aliased at `/api/notifications/read-all`. Marks all unread notifications owned by the authenticated user as read.
+- **200** `{ "actualizate": 2, "necitite": 0 }`.
+- **401** logged out.
+
 ### 3b. To build next
 
 Sections below describe what the frontend calls for the remaining screens.

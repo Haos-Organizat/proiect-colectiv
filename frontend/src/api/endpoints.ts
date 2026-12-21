@@ -13,7 +13,14 @@ import type {
   UserRole,
 } from '@/types/api';
 import { request, USE_MOCKS } from './client';
-import { flaskAuth, flaskEvents, flaskFavorites, flaskOrders, type RegisterInput } from './flask';
+import {
+  flaskAuth,
+  flaskEvents,
+  flaskFavorites,
+  flaskNotifications,
+  flaskOrders,
+  type RegisterInput,
+} from './flask';
 
 /*
  * Every backend call the frontend makes. docs/api-contract.md describes each one.
@@ -150,4 +157,10 @@ export const organizerApi = {
     }),
   /** KAN-63 (#45): attendance for the organizer's events (all events for an admin). */
   stats: () => request<OrganizerStats>('/organizer/statistici'),
+};
+
+export const notificationsApi = {
+  list: () => flaskNotifications.list(),
+  markRead: (id: string) => flaskNotifications.markRead(id),
+  markAllRead: () => flaskNotifications.markAllRead(),
 };

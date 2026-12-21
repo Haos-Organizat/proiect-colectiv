@@ -161,3 +161,26 @@ export interface TicketScanResult {
   checkedIn: number;
   totalRegistered: number;
 }
+
+export type NotificationType =
+  | 'cerere_noua'
+  | 'cerere_aprobata'
+  | 'cerere_respinsa'
+  | 'eveniment_modificat'
+  | 'eveniment_anulat'
+  | string;
+
+/** One in-app notification returned by GET /api/notificari (KAN-72, #54). */
+export interface AppNotification {
+  id: string;
+  type: NotificationType;
+  message: string;
+  link: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface NotificationsResponse {
+  items: AppNotification[];
+  unreadCount: number;
+}

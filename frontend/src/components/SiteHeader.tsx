@@ -2,6 +2,7 @@ import { List, Moon, SignOut, Sun, Ticket, X } from '@phosphor-icons/react';
 import { Dialog } from 'radix-ui';
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
+import { NotificationsBell } from '@/components/NotificationsBell';
 import { Button } from '@/components/ui/button';
 import { Wordmark } from '@/components/Wordmark';
 import { useAuth } from '@/hooks/useAuth';
@@ -83,6 +84,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-1">
+          {user ? <NotificationsBell userId={user.id} /> : null}
           <ThemeToggle />
           <div className="hidden items-center gap-2 md:flex">
             {/* While the session is being checked show neither state, so "Log in" never flashes. */}
