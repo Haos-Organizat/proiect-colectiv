@@ -8,7 +8,9 @@ and to hold the 'organizator' (or 'admin') role.
 
 from typing import Any
 
+from backend.application.notificari.service import NotificariService
 from backend.infrastructure.evenimente_repository import EvenimentRepository
+from backend.infrastructure.notificari_repository import NotificariRepository
 from backend.server.routes.organizer import (
     _image_storage,
     _repo,
@@ -108,7 +110,12 @@ def update_organizer_event(event_id: int) -> tuple[Any, int]:
 
     from backend.application.evenimente.service import EvenimentService
 
-    service = EvenimentService(repo, image_deleter=_image_storage().delete_by_url)
+    notificari_service = NotificariService(NotificariRepository(repo.supabase))
+    service = EvenimentService(
+        repo,
+        image_deleter=_image_storage().delete_by_url,
+        notificari_service=notificari_service,
+    )
     result = service.update_eveniment(
         event_id=event_id,
         data=data,

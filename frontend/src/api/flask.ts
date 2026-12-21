@@ -1,4 +1,12 @@
-import type { EventCategory, EventPeriod, EventSummary, Order, User } from '@/types/api';
+import type {
+  AppNotification,
+  EventCategory,
+  EventPeriod,
+  EventSummary,
+  NotificationsResponse,
+  Order,
+  User,
+} from '@/types/api';
 import { ApiError, request } from './client';
 
 /*
@@ -443,4 +451,55 @@ export const flaskOrders = {
     request<FlaskBilet>(`/evenimente/${encodeURIComponent(eventId)}/inscriere`, {
       method: 'POST',
     }).then(toOrder),
+};
+
+interface FlaskNotification {
+  id: number | string;
+  tip?: string;
+  type?: string;
+  mesaj?: string;
+  message?: string;
+  link?: string;
+  citita?: boolean;
+  isRead?: boolean;
+  created_at?: string;
+  createdAt?: string;
+}
+
+interface FlaskNotificationsResponse {
+  notificari?: FlaskNotification[];
+  items?: FlaskNotification[];
+  necitite?: number;
+  unreadCount?: number;
+}
+
+function toNotification(n: FlaskNotification): AppNotification {
+  return {
+    id: String(n.id),
+    type: n.tip ?? n.type ?? '',
+    message: n.mesaj ?? n.message ?? '',
+    link: n.link ?? '/',
+    isRead: Boolean(n.citita ?? n.isRead ?? false),
+    createdAt: n.created_at ?? n.createdAt ?? '',
+  };
+}
+
+export const flaskNotifications = {
+  list: () =>
+    request<FlaskNotificationsResponse>('/notificari').then((res): NotificationsResponse => {
+      const rows = res.notificari ?? res.items ?? [];
+      const items = rows.map(toNotification);
+      const unreadCount = res.necitite ?? res.unreadCount ?? items.filter((i) => !i.isRead).length;
+      return { items, unreadCount };
+    }),
+
+  markRead: (id: string) =>
+    request<FlaskNotification>(`/notificari/${encodeURIComponent(id)}/citita`, {
+      method: 'PATCH',
+    }).then(toNotification),
+
+  markAllRead: () =>
+    request<{ actualizate?: number; necitite?: number }>('/notificari/citeste-toate', {
+      method: 'POST',
+    }).then(() => undefined),
 };
