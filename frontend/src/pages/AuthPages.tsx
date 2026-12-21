@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { SignIn, UserPlus } from '@phosphor-icons/react';
+import { CheckCircle, EnvelopeSimple, SignIn, UserPlus } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 import { useForm, type FieldValues, type Path, type UseFormSetError } from 'react-hook-form';
 import { Link, Navigate, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -97,13 +97,22 @@ function AuthShell({
 export function LoginPage() {
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const target = useRedirectTarget('/account/tickets');
+  const authNotice = (location.state as { authNotice?: string } | null)?.authNotice;
   const [formError, setFormError] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [showResend, setShowResend] = useState(false);
+  const [resendEmail, setResendEmail] = useState('');
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
 
   const {
     register,
     handleSubmit,
     setError,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -116,17 +125,55 @@ export function LoginPage() {
 
   const onSubmit = async (values: LoginInput) => {
     setFormError(null);
+    setResendMessage(null);
+    setResendError(null);
     try {
       setUser(await authApi.login(values));
       navigate(target, { replace: true });
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'email_not_verified') {
+        setUnverifiedEmail(values.email.trim());
+        setResendEmail(values.email.trim());
+        setShowResend(true);
+      }
       setFormError(applyServerErrors(err, setError));
+    }
+  };
+
+  const handleResend = async () => {
+    const emailToSend = (resendEmail || getValues('email') || unverifiedEmail || '').trim();
+    setResendMessage(null);
+    setResendError(null);
+    if (!emailToSend || !emailToSend.includes('@')) {
+      setResendError('Please enter a valid email address.');
+      return;
+    }
+    setResending(true);
+    try {
+      const res = await authApi.resendVerification(emailToSend);
+      setResendMessage(res.message);
+    } catch (err) {
+      setResendError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not resend the confirmation email. Please try again.',
+      );
+    } finally {
+      setResending(false);
     }
   };
 
   return (
     <AuthShell title="Welcome back." lede="Log in to see your tickets and buy new ones.">
       <Seo title="Log in" noindex />
+      {authNotice && (
+        <p
+          role="status"
+          className="mb-5 rounded-[12px] border border-border bg-muted/60 px-4 py-3 text-sm font-medium text-foreground"
+        >
+          {authNotice}
+        </p>
+      )}
       <form noValidate onSubmit={handleSubmit(onSubmit)} className="grid gap-5">
         <Field error={errors.email?.message}>
           <FieldLabel>Email</FieldLabel>
@@ -142,6 +189,58 @@ export function LoginPage() {
         <Button type="submit" disabled={isSubmitting}>
           <SignIn /> {isSubmitting ? 'Logging in' : 'Log in'}
         </Button>
+
+        <div className="grid gap-3 border-t border-border pt-4">
+          {!showResend ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="justify-start px-0 text-primary-text hover:bg-transparent hover:underline"
+              onClick={() => {
+                setResendEmail(getValues('email').trim());
+                setShowResend(true);
+              }}
+            >
+              <EnvelopeSimple aria-hidden /> Resend confirmation email
+            </Button>
+          ) : (
+            <div className="grid gap-3">
+              <Field error={resendError ?? undefined}>
+                <FieldLabel>Resend confirmation email</FieldLabel>
+                <Input
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  value={resendEmail}
+                  onChange={(e) => setResendEmail(e.target.value)}
+                  placeholder="you@student.ubbcluj.ro"
+                />
+                <FieldError />
+              </Field>
+              {resendMessage && (
+                <p
+                  role="status"
+                  className="flex items-center gap-2 text-sm font-medium text-success"
+                >
+                  <CheckCircle weight="bold" aria-hidden className="size-4 shrink-0" />
+                  {resendMessage}
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleResend()}
+                disabled={resending}
+              >
+                <EnvelopeSimple aria-hidden />
+                {resending ? 'Sending...' : 'Resend confirmation email'}
+              </Button>
+            </div>
+          )}
+        </div>
+
         {USE_MOCKS && (
           <p className="text-sm text-muted-foreground">
             Mock mode: demo accounts are listed in{' '}
@@ -160,6 +259,13 @@ export function RegisterPage() {
   const wantsOrganizer = params.get('organizer') === '1';
   const target = useRedirectTarget(wantsOrganizer ? '/organizer' : '/events');
   const [formError, setFormError] = useState<string | null>(null);
+  const [pendingVerification, setPendingVerification] = useState<{
+    email: string;
+    emailSent: boolean;
+    message: string;
+  } | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendError, setResendError] = useState<string | null>(null);
 
   const {
     register,
@@ -185,8 +291,9 @@ export function RegisterPage() {
 
   const onSubmit = async (values: RegisterInput) => {
     setFormError(null);
+    setResendError(null);
     try {
-      const created = await authApi.register({
+      const result = await authApi.register({
         firstName: values.firstName,
         lastName: values.lastName,
         email: values.email,
@@ -194,12 +301,91 @@ export function RegisterPage() {
         confirmPassword: values.confirmPassword,
         role: values.isOrganizer ? 'organizer' : 'student',
       });
-      setUser(created);
-      navigate(created.role === 'organizer' ? '/organizer' : target, { replace: true });
+      if (result.requiresEmailVerification) {
+        setPendingVerification({
+          email: result.user.email,
+          emailSent: result.emailSent,
+          message:
+            result.message ||
+            (result.emailSent
+              ? 'We sent you a confirmation email. Check your inbox.'
+              : 'We could not send the confirmation email. Please try again.'),
+        });
+        return;
+      }
+      setUser(result.user);
+      navigate(result.user.role === 'organizer' ? '/organizer' : target, { replace: true });
     } catch (err) {
       setFormError(applyServerErrors(err, setError));
     }
   };
+
+  const handleResend = async () => {
+    if (!pendingVerification) return;
+    setResending(true);
+    setResendError(null);
+    try {
+      const res = await authApi.resendVerification(pendingVerification.email);
+      setPendingVerification({
+        ...pendingVerification,
+        emailSent: res.emailSent,
+        message: res.message,
+      });
+    } catch (err) {
+      setResendError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not send the confirmation email. Please try again.',
+      );
+    } finally {
+      setResending(false);
+    }
+  };
+
+  if (pendingVerification) {
+    return (
+      <AuthShell title="Check your email." lede="One quick step before your account is ready.">
+        <Seo title="Confirm your email" noindex />
+        <div className="grid gap-5">
+          {pendingVerification.emailSent ? (
+            <p
+              role="status"
+              className="flex items-start gap-2.5 text-base font-medium text-foreground"
+            >
+              <EnvelopeSimple aria-hidden className="mt-0.5 size-5 shrink-0 text-primary-text" />
+              <span>{pendingVerification.message}</span>
+            </p>
+          ) : (
+            <FormAlert>{pendingVerification.message}</FormAlert>
+          )}
+          <p className="text-sm text-muted-foreground">
+            Account email:{' '}
+            <span className="font-semibold text-foreground">{pendingVerification.email}</span>. The
+            link expires in 24 hours.
+          </p>
+          {resendError && <FormAlert>{resendError}</FormAlert>}
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleResend()}
+              disabled={resending}
+            >
+              <EnvelopeSimple aria-hidden />
+              {resending
+                ? 'Sending...'
+                : pendingVerification.emailSent
+                  ? 'Resend confirmation email'
+                  : 'Try sending again'}
+            </Button>
+            <Button asChild>
+              <Link to="/login">Go to log in</Link>
+            </Button>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell

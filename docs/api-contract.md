@@ -123,19 +123,31 @@ Shapes below are what the Flask app actually sends and accepts.
   "birth_date": null, "phone": null }
 ```
 - Validation (`backend/application/auth/validator.py`, mirrored in `frontend/src/types/schemas.ts`): first and last name required, max 30 chars; valid email; password at least 8 chars with an uppercase and a lowercase letter; `confirm_password` must match.
-- **201** the user (below). Does **not** start a session; the frontend calls login right after.
+- **201** the user (below) plus `requires_email_verification: true`, `email_sent: true | false`, and `message`. Does **not** start a session; sends a single-use 24-hour verification email linking to `/verify-email?token=...` (KAN-75 / #57).
 - **400** `{ "errors": { field: message } }`, **409** `{ "errors": { "email": "Acest email este deja înregistrat." } }`.
 - Every new account gets `role: "participant"`. To make an organizer, set `users.role = 'organizator'` in Supabase Studio (http://localhost:54323) until there is an admin flow.
 
 User object returned by register, login and me:
 ```json
 { "id": 1, "email": "denisa.ples@stud.ubbcluj.ro", "first_name": "Ples", "last_name": "Denisa",
-  "birth_date": null, "phone": null, "role": "participant", "status": "activ" }
+  "birth_date": null, "phone": null, "role": "participant", "status": "activ", "email_verified": true }
 ```
-`role` is `participant` or `organizator`; the frontend maps them to `student` and `organizer`.
+`role` is `participant` or `organizator`; the frontend maps them to `student` and `organizer`. Existing accounts created before KAN-75 stay verified (`email_verified: true`).
 
 #### `POST /api/auth/login`
-`{ "email", "password", "remember"? }` → **200** user + Flask session cookie (httpOnly, SameSite=Lax). **401** `{ "error": "Email sau parolă greșite" }`.
+`{ "email", "password", "remember"? }` → **200** user + Flask session cookie (httpOnly, SameSite=Lax).
+- **401** `{ "error": "Email sau parolă greșite" }`.
+- **403** `{ "error": { "code": "email_not_verified", "message": "Please confirm your email address before logging in." } }` when the account has not confirmed its email yet.
+
+#### `POST /api/auth/verify-email` (alias `/api/auth/confirm-email`)
+`{ "token": "..." }` (or `?token=...`). Validates the single-use 24-hour confirmation token, marks the account verified, and automatically starts a session on first use.
+- **200** `{ "user": user, "message": "Email confirmed. Welcome!" }` + session cookie.
+- **400** `token_invalid`, **409** `token_used` (does not log in), **410** `token_expired`.
+
+#### `POST /api/auth/resend-verification` (alias `/api/auth/resend-confirmation`)
+`{ "email": "..." }`. Sends a fresh confirmation link for unconfirmed accounts, rate-limited to once every 60 seconds (failed SMTP sends do not consume the cooldown).
+- **200** `{ "message": "We sent you a confirmation email. Check your inbox.", "email_sent": true }`.
+- **409** `already_verified`, **429** `rate_limited` (with `retry_after` seconds), **502** `email_delivery_failed`.
 
 #### `POST /api/auth/logout` (auth)
 Clears the session. **200** `{ "message": "..." }`.

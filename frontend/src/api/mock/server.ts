@@ -254,8 +254,28 @@ const routes: [string, RegExp, Handler][] = [
       const user = { ...input, id: `u_${randomCode(8)}` };
       db.users.push(user);
       db.sessionUserId = user.id;
-      return publicUser(user);
+      return {
+        ...publicUser(user),
+        requiresEmailVerification: false,
+        emailSent: true,
+      };
     },
+  ],
+  [
+    'POST',
+    /^\/auth\/verify-email$/,
+    () => {
+      const user = currentUser();
+      return { user: publicUser(user), message: 'Email confirmed. Welcome!' };
+    },
+  ],
+  [
+    'POST',
+    /^\/auth\/resend-verification$/,
+    () => ({
+      message: 'We sent you a confirmation email. Check your inbox.',
+      emailSent: true,
+    }),
   ],
   [
     'POST',

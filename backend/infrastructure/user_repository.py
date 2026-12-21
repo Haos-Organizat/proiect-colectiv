@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 from backend.domain.user import User
@@ -27,6 +28,7 @@ class UserRepository:
                 phone=u.get("phone"),
                 role=u.get("role", "participant"),
                 status=u.get("status", "activ"),
+                email_verified=bool(u.get("email_verified", True)),
             )
         return None
 
@@ -48,6 +50,7 @@ class UserRepository:
                 phone=u.get("phone"),
                 role=u.get("role", "participant"),
                 status=u.get("status", "activ"),
+                email_verified=bool(u.get("email_verified", True)),
             )
         return None
 
@@ -61,6 +64,7 @@ class UserRepository:
             "phone": user.phone,
             "role": user.role,
             "status": user.status,
+            "email_verified": bool(user.email_verified),
         }
 
         response: Any = self.supabase.table("users").insert(user_data).select().execute()
@@ -80,6 +84,17 @@ class UserRepository:
         }
         self.supabase.table("users").update(user_data).eq("id", int(user.id)).execute()
         return user
+
+    def mark_email_verified(self, user_id: int) -> User | None:
+        if not self.supabase:
+            return None
+        self.supabase.table("users").update(
+            {
+                "email_verified": True,
+                "email_verified_at": datetime.now(UTC).isoformat(),
+            }
+        ).eq("id", int(user_id)).execute()
+        return self.get_by_id(user_id)
 
     def lista_admin(self) -> list[dict[str, Any]]:
         response: Any = (
