@@ -44,16 +44,38 @@ export interface RegisterInput {
   confirmPassword: string;
 }
 
+interface FlaskRegisterResponse extends FlaskUser {
+  requires_email_verification?: boolean;
+  email_sent?: boolean;
+  message?: string;
+}
+
+export interface RegisterResult {
+  user: User;
+  requiresEmailVerification: boolean;
+  emailSent: boolean;
+  message?: string;
+}
+
+export interface VerifyEmailResult {
+  user: User;
+  message: string;
+}
+
+export interface ResendVerificationResult {
+  message: string;
+  emailSent: boolean;
+}
+
 export const flaskAuth = {
   me: () => request<FlaskUser>('/auth/me').then(toUser),
 
   login: (body: { email: string; password: string }) =>
     request<FlaskUser>('/auth/login', { method: 'POST', body }).then(toUser),
 
-  // /api/auth/register creates the account but does not start a session, so log in
-  // right after; otherwise the user looks signed in until the next page load.
-  register: (input: RegisterInput) =>
-    request<FlaskUser>('/auth/register', {
+  // /api/auth/register creates an unverified account and sends a confirmation link (KAN-75 / #57).
+  register: (input: RegisterInput): Promise<RegisterResult> =>
+    request<FlaskRegisterResponse>('/auth/register', {
       method: 'POST',
       body: {
         first_name: input.firstName,
@@ -63,7 +85,12 @@ export const flaskAuth = {
         confirm_password: input.confirmPassword,
       },
     })
-      .then(() => flaskAuth.login({ email: input.email, password: input.password }))
+      .then((res) => ({
+        user: toUser(res),
+        requiresEmailVerification: res.requires_email_verification ?? true,
+        emailSent: res.email_sent ?? false,
+        message: res.message,
+      }))
       .catch(
         mapFieldErrors({
           first_name: 'firstName',
@@ -71,6 +98,18 @@ export const flaskAuth = {
           confirm_password: 'confirmPassword',
         }),
       ),
+
+  verifyEmail: (token: string): Promise<VerifyEmailResult> =>
+    request<{ user: FlaskUser; message: string }>('/auth/verify-email', {
+      method: 'POST',
+      body: { token },
+    }).then((res) => ({ user: toUser(res.user), message: res.message })),
+
+  resendVerification: (email: string): Promise<ResendVerificationResult> =>
+    request<{ message: string; email_sent: boolean }>('/auth/resend-verification', {
+      method: 'POST',
+      body: { email },
+    }).then((res) => ({ message: res.message, emailSent: res.email_sent })),
 
   logout: () => request<unknown>('/auth/logout', { method: 'POST' }).then(() => undefined),
 };

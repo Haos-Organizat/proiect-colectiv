@@ -14,6 +14,8 @@ class User:
     role: str = "participant"  # Criteriu: rol implicit 'participant'
     status: str = "activ"  # Criteriu: status implicit 'activ'
     created_at: datetime | None = None
+    email_verified: bool = True
+    email_verified_at: datetime | None = None
 
     @property
     def is_authenticated(self) -> bool:
@@ -40,4 +42,5 @@ class User:
             "phone": self.phone,
             "role": self.role,
             "status": self.status,
+            "email_verified": self.email_verified,
         }
