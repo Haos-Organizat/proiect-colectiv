@@ -26,7 +26,9 @@
 | Biletele mele, evenimentele organizatorului, renunțare, scanare | `test_tickets.py`, `test_participanti.py` |
 | Statistici, favorite, emailuri | `test_statistici.py`, `test_favorite.py`, `test_email_service.py` |
 | Permisiuni pe toate rutele (401 / 403) | `test_permisiuni_rute.py` |
-| Fluxuri vizuale: autentificare, înscriere, „Biletele mele", pagini protejate | `frontend/src/test/flows.test.tsx` |
+| Fluxuri vizuale: autentificare, creare cont, înscriere | `frontend/src/test/flows.test.tsx`, `frontend/src/test/tickets-register.test.tsx` |
+| Fluxuri vizuale: „Biletele mele" (listă, bilet cu QR și cod, renunțare) | `frontend/src/test/tickets-register.test.tsx` |
+| Fluxuri vizuale: panoul de administrare (cereri, utilizatori) | `frontend/src/test/admin.test.tsx` |
 
 > Regulă de echipă: o funcționalitate nouă (renunțare, scanare, emailuri, statistici etc.) vine cu testele ei în același PR.
 > Pentru o rută nouă protejată, adaugă-o și în matricea din `test_permisiuni_rute.py`.
