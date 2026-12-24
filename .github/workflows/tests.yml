@@ -6,7 +6,7 @@
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feature/52-teste-aplicatie]
 
 concurrency:
   group: teste-${{ github.ref }}
