@@ -336,7 +336,8 @@ describe('lista de utilizatori', () => {
     await waitFor(() => expect(screen.queryByText('Oana Organizator')).toBeNull(), {
       timeout: 4000,
     });
-    expect(screen.getByText('Ana Popescu')).toBeInTheDocument();
+    expect(await screen.findByText('Ana Popescu')).toBeInTheDocument();
+    expect(screen.queryByText('Oana Organizator')).toBeNull();
 
     await user.clear(screen.getByLabelText(/caută după nume sau email/i));
     await user.type(screen.getByLabelText(/caută după nume sau email/i), 'org@ubbcluj');

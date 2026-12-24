@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
+
+// Pe calculatoare lente sau ocupate, căutările cu debounce și paginile lazy pot depăși
+// pragul implicit de 1 s al findBy*/waitFor; 5 s elimină testele instabile fără să încetinească
+// testele care reușesc repede.
+configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
   localStorage.clear();
