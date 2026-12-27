@@ -233,6 +233,40 @@ class EvenimentRepository:
 
         return participanti
 
+    def get_participanti_activi_ids(self, event_id: int) -> list[int]:
+        """Return deduplicated user IDs for active ticket holders, excluding cancelled tickets."""
+        rows: list[dict[str, Any]]
+        if self.supabase is not None:
+            response = (
+                self.supabase.table("tickets")
+                .select("user_id, status")
+                .eq("event_id", int(event_id))
+                .in_("status", list(self.ACTIVE_TICKET_STATUSES))
+                .execute()
+            )
+            rows = list(getattr(response, "data", None) or [])
+        else:
+            rows = self.get_inscrieri_by_eveniment(event_id)
+
+        user_ids: list[int] = []
+        seen: set[int] = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            status = str(row.get("status", "")).strip().lower()
+            if status not in self.ACTIVE_TICKET_STATUSES:
+                continue
+            raw_uid = (
+                row.get("user_id") if row.get("user_id") is not None else row.get("utilizator_id")
+            )
+            if raw_uid is None:
+                continue
+            uid = int(raw_uid)
+            if uid not in seen:
+                seen.add(uid)
+                user_ids.append(uid)
+        return user_ids
+
     def get_organizatie_nume(self, organizer_id: int | None) -> str | None:
         if organizer_id is None:
             return None

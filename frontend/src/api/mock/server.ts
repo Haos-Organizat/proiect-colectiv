@@ -24,6 +24,15 @@ interface Db {
   events: OrganizerEvent[];
   tickets: (Ticket & { ownerId: string; scannedAt?: string | null })[];
   favorites: { userId: string; eventId: string; createdAt: string }[];
+  notifications: {
+    id: string;
+    userId: string;
+    type: string;
+    message: string;
+    link: string;
+    isRead: boolean;
+    createdAt: string;
+  }[];
 }
 
 const STORAGE_KEY = 'uc-mock-db';
@@ -45,6 +54,7 @@ function freshDb(): Db {
     events: structuredClone(seedEvents),
     tickets: [],
     favorites: [],
+    notifications: [],
   };
 }
 
@@ -57,6 +67,7 @@ function load(): Db {
         ...freshDb(),
         ...parsed,
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
+        notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       };
     }
   } catch {
@@ -452,6 +463,62 @@ const routes: [string, RegExp, Handler][] = [
       if (index === -1) fail(404, 'not_found', 'Favorite not found.');
       db.favorites.splice(index, 1);
       return { eventId: params[0], isFavorite: false };
+    },
+  ],
+
+  // Notifications (KAN-72 / #54)
+  [
+    'GET',
+    /^\/notificari$/,
+    () => {
+      const user = currentUser();
+      const mine = db.notifications
+        .filter((n) => n.userId === user.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return {
+        notificari: mine.map((n) => ({
+          id: n.id,
+          tip: n.type,
+          mesaj: n.message,
+          link: n.link,
+          citita: n.isRead,
+          created_at: n.createdAt,
+        })),
+        necitite: mine.filter((n) => !n.isRead).length,
+      };
+    },
+  ],
+  [
+    'PATCH',
+    /^\/notificari\/([^/]+)\/citita$/,
+    ({ params }) => {
+      const user = currentUser();
+      const found = db.notifications.find((n) => n.id === params[0] && n.userId === user.id);
+      if (!found) fail(404, 'not_found', 'Notification not found.');
+      found.isRead = true;
+      return {
+        id: found.id,
+        tip: found.type,
+        mesaj: found.message,
+        link: found.link,
+        citita: found.isRead,
+        created_at: found.createdAt,
+      };
+    },
+  ],
+  [
+    'POST',
+    /^\/notificari\/citeste-toate$/,
+    () => {
+      const user = currentUser();
+      let updated = 0;
+      db.notifications.forEach((n) => {
+        if (n.userId === user.id && !n.isRead) {
+          n.isRead = true;
+          updated += 1;
+        }
+      });
+      return { actualizate: updated, necitite: 0 };
     },
   ],
 

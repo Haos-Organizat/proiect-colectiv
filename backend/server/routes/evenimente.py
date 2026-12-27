@@ -4,8 +4,10 @@ from typing import Any
 
 from backend.application.evenimente.service import EvenimentService
 from backend.application.evenimente.validator import CATEGORII_PRINCIPALE
+from backend.application.notificari.service import NotificariService
 from backend.infrastructure.evenimente_repository import EvenimentRepository
 from backend.infrastructure.favorite_repository import FavoriteRepository
+from backend.infrastructure.notificari_repository import NotificariRepository
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
@@ -176,7 +178,8 @@ def anuleaza_eveniment(event_id: str) -> tuple[Any, int]:
 
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
     repo = EvenimentRepository(supabase_obj)
-    service = EvenimentService(eveniment_repository=repo)
+    notificari_service = NotificariService(NotificariRepository(supabase_obj))
+    service = EvenimentService(eveniment_repository=repo, notificari_service=notificari_service)
 
     result = service.anuleaza_eveniment(
         event_id,

@@ -4,6 +4,7 @@ import { flaskOrganizerRequests, type OrganizerRequest } from '@/api/flask';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldHint, FieldLabel, Input, Textarea } from '@/components/ui/field';
 import { useAuth } from '@/hooks/useAuth';
+import { refreshNotifications } from '@/hooks/useNotifications';
 
 const MAX_NAME = 60;
 const MAX_MESSAGE = 300;
@@ -57,6 +58,7 @@ export function OrganizerRequestSection() {
       });
       setCurrent(created);
       setOpen(false);
+      refreshNotifications();
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fields).length > 0) {
         setErrors(err.fields);
