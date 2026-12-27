@@ -1,6 +1,5 @@
 import os
 from typing import Any
-from urllib.parse import urlparse
 
 from backend.application.auth.dto import RegisterDTO
 from backend.application.auth.service import AuthService
@@ -13,17 +12,9 @@ auth_bp: Blueprint = Blueprint("auth", __name__)
 
 
 def _app_base_url() -> str:
-    configured = (os.environ.get("APP_BASE_URL") or os.environ.get("FRONTEND_URL") or "").strip()
+    configured = (os.environ.get("APP_BASE_URL") or "").strip()
     if configured:
         return configured.rstrip("/")
-    origin = (request.headers.get("Origin") or "").strip()
-    if origin:
-        return origin.rstrip("/")
-    referer = (request.headers.get("Referer") or "").strip()
-    if referer:
-        parsed = urlparse(referer)
-        if parsed.scheme and parsed.netloc:
-            return f"{parsed.scheme}://{parsed.netloc}"
     return request.host_url.rstrip("/")
 
 

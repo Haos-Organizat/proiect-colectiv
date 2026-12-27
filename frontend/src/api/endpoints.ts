@@ -17,6 +17,7 @@ import {
   flaskAuth,
   flaskEvents,
   flaskFavorites,
+  flaskNotifications,
   flaskOrders,
   type RegisterInput,
   type RegisterResult,
@@ -170,4 +171,10 @@ export const organizerApi = {
     }),
   /** KAN-63 (#45): attendance for the organizer's events (all events for an admin). */
   stats: () => request<OrganizerStats>('/organizer/statistici'),
+};
+
+export const notificationsApi = {
+  list: () => flaskNotifications.list(),
+  markRead: (id: string) => flaskNotifications.markRead(id),
+  markAllRead: () => flaskNotifications.markAllRead(),
 };

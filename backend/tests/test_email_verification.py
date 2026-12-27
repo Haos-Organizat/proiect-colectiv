@@ -273,3 +273,48 @@ def test_smtp_failure_allows_immediate_retry_without_cooldown() -> None:
     assert ok_resend["code"] == 200
     assert ok_resend["email_sent"] is True
     assert len(sent) == 1
+
+
+def test_verification_link_ignores_spoofed_origin_and_referer_headers(monkeypatch: Any) -> None:
+    client, _user_repo, _verify_repo, sent, clock = _setup_app(monkeypatch)
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    spoofed_headers = {
+        "Origin": "https://evil.example",
+        "Referer": "https://evil.example/steal",
+    }
+
+    reg = client.post(
+        "/api/auth/register",
+        json=_register_payload("safe@stud.ubbcluj.ro"),
+        headers=spoofed_headers,
+    )
+    assert reg.status_code == 201
+    assert len(sent) == 1
+    assert "evil.example" not in sent[0]["text"]
+    assert "evil.example" not in sent[0]["html"]
+    assert "http://localhost/verify-email?token=" in sent[0]["text"]
+
+    clock["now"] += timedelta(seconds=61)
+    resend_fallback = client.post(
+        "/api/auth/resend-verification",
+        json={"email": "safe@stud.ubbcluj.ro"},
+        headers=spoofed_headers,
+    )
+    assert resend_fallback.status_code == 200
+    assert len(sent) == 2
+    assert "evil.example" not in sent[1]["text"]
+    assert "evil.example" not in sent[1]["html"]
+    assert "http://localhost/verify-email?token=" in sent[1]["text"]
+
+    monkeypatch.setenv("APP_BASE_URL", "https://uniconnect.example.com/")
+    clock["now"] += timedelta(seconds=61)
+    resend_env = client.post(
+        "/api/auth/resend-verification",
+        json={"email": "safe@stud.ubbcluj.ro"},
+        headers=spoofed_headers,
+    )
+    assert resend_env.status_code == 200
+    assert len(sent) == 3
+    assert "evil.example" not in sent[2]["text"]
+    assert "evil.example" not in sent[2]["html"]
+    assert "https://uniconnect.example.com/verify-email?token=" in sent[2]["text"]

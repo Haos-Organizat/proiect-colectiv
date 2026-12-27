@@ -32,8 +32,9 @@ def cerere_publica(cerere: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 class CereriOrganizatorService:
-    def __init__(self, repository: CereriRepository) -> None:
+    def __init__(self, repository: CereriRepository, notificari_service: Any = None) -> None:
         self.repo = repository
+        self.notificari_service = notificari_service
 
     def cererea_mea(self, user_id: int) -> dict[str, Any] | None:
         return cerere_publica(self.repo.ultima_cerere(user_id))
@@ -70,6 +71,14 @@ class CereriOrganizatorService:
             }
 
         cerere = self.repo.creeaza(user.id, nume, mesaj or None)
+        if self.notificari_service is not None:
+            requester_name = (
+                f"{getattr(user, 'first_name', '')} {getattr(user, 'last_name', '')}"
+            ).strip()
+            self.notificari_service.notifica_cerere_noua(
+                organization_name=nume,
+                requester_name=requester_name,
+            )
         return {"cerere": cerere_publica(cerere), "code": 201}
 
     def lista_pentru_admin(self, status: str) -> dict[str, Any]:
@@ -110,7 +119,13 @@ class CereriOrganizatorService:
             return {"error": "Cererea nu există.", "code": 404}
         if rezultat != "aprobata":
             return {"error": "Cererea a fost deja rezolvată.", "code": 409}
-        return {"cerere": cerere_publica(self.repo.gaseste(cerere_id)), "code": 200}
+        cerere_actualizata = self.repo.gaseste(cerere_id)
+        if self.notificari_service is not None and cerere_actualizata is not None:
+            self.notificari_service.notifica_cerere_aprobata(
+                user_id=int(cerere_actualizata["user_id"]),
+                organization_name=str(cerere_actualizata["organization_name"]),
+            )
+        return {"cerere": cerere_publica(cerere_actualizata), "code": 200}
 
     def respinge(self, cerere_id: int, data: dict[str, Any]) -> dict[str, Any]:
         motiv_brut = data.get("motiv")
@@ -127,4 +142,11 @@ class CereriOrganizatorService:
 
         if not self.repo.respinge(cerere_id, motiv or None):
             return {"error": "Cererea a fost deja rezolvată.", "code": 409}
-        return {"cerere": cerere_publica(self.repo.gaseste(cerere_id)), "code": 200}
+        cerere_actualizata = self.repo.gaseste(cerere_id)
+        if self.notificari_service is not None and cerere_actualizata is not None:
+            self.notificari_service.notifica_cerere_respinsa(
+                user_id=int(cerere_actualizata["user_id"]),
+                organization_name=str(cerere_actualizata["organization_name"]),
+                reason=motiv or None,
+            )
+        return {"cerere": cerere_publica(cerere_actualizata), "code": 200}

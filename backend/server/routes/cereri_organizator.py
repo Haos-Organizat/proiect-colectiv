@@ -1,7 +1,9 @@
 from typing import Any
 
 from backend.application.cereri_organizator.service import CereriOrganizatorService
+from backend.application.notificari.service import NotificariService
 from backend.infrastructure.cereri_organizator_repository import CereriOrganizatorRepository
+from backend.infrastructure.notificari_repository import NotificariRepository
 from backend.server.routes.evenimente import rol_necesar
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
@@ -15,7 +17,11 @@ def _service() -> CereriOrganizatorService:
     import backend.api.index as api_index
 
     supabase_obj: Any = getattr(api_index, "supabase_client", getattr(api_index, "supabase", None))
-    return CereriOrganizatorService(CereriOrganizatorRepository(supabase_obj))
+    notificari_service = NotificariService(NotificariRepository(supabase_obj))
+    return CereriOrganizatorService(
+        CereriOrganizatorRepository(supabase_obj),
+        notificari_service=notificari_service,
+    )
 
 
 def _raspuns(result: dict[str, Any], cheie: str) -> tuple[Any, int]:

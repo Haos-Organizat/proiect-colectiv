@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldHint, FieldLabel, Textarea } from '@/components/ui/field';
 import { useFetch } from '@/hooks/useFetch';
+import { refreshNotifications } from '@/hooks/useNotifications';
 import { refreshPendingRequestCount } from '@/hooks/usePendingRequestCount';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -54,6 +55,7 @@ export function AdminRequestsPage() {
   const handleChanged = () => {
     setVersion((v) => v + 1);
     refreshPendingRequestCount();
+    refreshNotifications();
   };
 
   const totalPages =

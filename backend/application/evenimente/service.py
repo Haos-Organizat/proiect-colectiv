@@ -147,6 +147,7 @@ class EvenimentService:
         favorite_repository: Any = None,
         email_sender: Callable[..., None] | None = None,
         image_deleter: Callable[[str], Any] | None = None,
+        notificari_service: Any = None,
     ) -> None:
         self.eveniment_repository = eveniment_repository
         self.creator_id = creator_id
@@ -154,9 +155,16 @@ class EvenimentService:
         self.favorite_repository = favorite_repository
         self.email_sender = email_sender
         self.image_deleter = image_deleter
+        self.notificari_service = notificari_service
 
     def _get_participanti_activi(self, event_id: int) -> list[dict[str, str]]:
         fn = getattr(self.eveniment_repository, "get_participanti_activi", None)
+        if not callable(fn):
+            return []
+        return list(fn(int(event_id)))
+
+    def _get_participanti_activi_ids(self, event_id: int) -> list[int]:
+        fn = getattr(self.eveniment_repository, "get_participanti_activi_ids", None)
         if not callable(fn):
             return []
         return list(fn(int(event_id)))
@@ -550,6 +558,12 @@ class EvenimentService:
             event_location=actualizat.loc,
             email_sender=self.email_sender or send_email,
         )
+        if self.notificari_service is not None:
+            self.notificari_service.notifica_eveniment_anulat(
+                user_ids=self._get_participanti_activi_ids(parsed_id),
+                event_id=parsed_id,
+                event_title=actualizat.titlu,
+            )
         return {"eveniment": actualizat.to_dict(), "code": 200}
 
     def update_eveniment(
@@ -602,6 +616,12 @@ class EvenimentService:
                 event_location=old_loc,
                 email_sender=self.email_sender or send_email,
             )
+            if self.notificari_service is not None:
+                self.notificari_service.notifica_eveniment_anulat(
+                    user_ids=self._get_participanti_activi_ids(event_id),
+                    event_id=event_id,
+                    event_title=ev.titlu,
+                )
             return {"eveniment": ev.to_dict(), "code": 200}
 
         # Un eveniment publicat se poate trece înapoi în ciornă doar dacă nu are înscriși.
@@ -720,6 +740,12 @@ class EvenimentService:
                 event_location=updated_ev.loc,
                 email_sender=self.email_sender or send_email,
             )
+            if self.notificari_service is not None:
+                self.notificari_service.notifica_eveniment_anulat(
+                    user_ids=self._get_participanti_activi_ids(event_id),
+                    event_id=event_id,
+                    event_title=updated_ev.titlu,
+                )
         else:
             date_changed = datetimes_differ(old_data_ora, updated_ev.data_ora)
             location_changed = locations_differ(old_loc, updated_ev.loc)
@@ -736,5 +762,21 @@ class EvenimentService:
                     location_changed=location_changed,
                     email_sender=self.email_sender or send_email,
                 )
+                if (
+                    self.notificari_service is not None
+                    and not este_ciorna(old_status)
+                    and not este_ciorna(updated_ev.status)
+                ):
+                    self.notificari_service.notifica_eveniment_modificat(
+                        user_ids=self._get_participanti_activi_ids(event_id),
+                        event_id=event_id,
+                        event_title=updated_ev.titlu,
+                        old_date=old_data_ora,
+                        new_date=updated_ev.data_ora,
+                        old_location=old_loc,
+                        new_location=updated_ev.loc,
+                        date_changed=date_changed,
+                        location_changed=location_changed,
+                    )
 
         return {"eveniment": updated_ev.to_dict(), "code": 200}
