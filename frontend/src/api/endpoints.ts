@@ -20,6 +20,9 @@ import {
   flaskNotifications,
   flaskOrders,
   type RegisterInput,
+  type RegisterResult,
+  type ResendVerificationResult,
+  type VerifyEmailResult,
 } from './flask';
 
 /*
@@ -35,9 +38,20 @@ const mockAuth = {
   login: (body: { email: string; password: string }) =>
     request<User>('/auth/login', { method: 'POST', body }),
   register: ({ firstName, lastName, email, password, role }: RegisterInput & { role: UserRole }) =>
-    request<User>('/auth/register', {
+    request<User & { requiresEmailVerification?: boolean; emailSent?: boolean }>('/auth/register', {
       method: 'POST',
       body: { name: `${firstName} ${lastName}`, email, password, university: null, role },
+    }).then((res): RegisterResult => ({
+      user: res,
+      requiresEmailVerification: Boolean(res.requiresEmailVerification),
+      emailSent: res.emailSent ?? true,
+    })),
+  verifyEmail: (token: string) =>
+    request<VerifyEmailResult>('/auth/verify-email', { method: 'POST', body: { token } }),
+  resendVerification: (email: string) =>
+    request<ResendVerificationResult>('/auth/resend-verification', {
+      method: 'POST',
+      body: { email },
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
 };

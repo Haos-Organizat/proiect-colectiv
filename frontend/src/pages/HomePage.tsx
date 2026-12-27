@@ -1,5 +1,14 @@
-import { ArrowRight, CalendarBlank, MagnifyingGlass, QrCode, Ticket } from '@phosphor-icons/react';
-import { Link } from 'react-router';
+import {
+  ArrowRight,
+  CalendarBlank,
+  CheckCircle,
+  MagnifyingGlass,
+  QrCode,
+  Ticket,
+  X,
+} from '@phosphor-icons/react';
+import { useState } from 'react';
+import { Link, useLocation } from 'react-router';
 import { eventsApi } from '@/api/endpoints';
 import { EventCard } from '@/components/EventCard';
 import { ErrorState } from '@/components/PageState';
@@ -19,10 +28,34 @@ import { EVENT_CATEGORIES } from '@/types/api';
 export function HomePage() {
   const events = useFetch(() => eventsApi.list(), 'home');
   const upcoming = events.data?.slice(0, 6);
+  const location = useLocation();
+  const [dismissedWelcome, setDismissedWelcome] = useState(false);
+  const showEmailVerified =
+    !dismissedWelcome &&
+    Boolean((location.state as { emailVerified?: boolean } | null)?.emailVerified);
 
   return (
     <>
       <Seo />
+      {showEmailVerified && (
+        <div role="status" className="border-b border-border bg-card">
+          <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 px-4 py-3 md:px-8">
+            <p className="flex items-center gap-2 text-sm font-semibold text-foreground md:text-base">
+              <CheckCircle weight="bold" aria-hidden className="size-5 shrink-0 text-success" />
+              Email confirmed. Welcome!
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Dismiss message"
+              onClick={() => setDismissedWelcome(true)}
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+        </div>
+      )}
       <Hero eventCount={events.data?.length} />
 
       {/* Intro, cream */}

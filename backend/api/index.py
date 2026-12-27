@@ -44,7 +44,7 @@ def load_user(user_id):
     supabase_obj = getattr(app, "supabase_client", supabase)
     repo = UserRepository(supabase_obj)
     user = repo.get_by_id(user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not getattr(user, "email_verified", True):
         return None
     return user
 

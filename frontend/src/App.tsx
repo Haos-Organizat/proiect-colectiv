@@ -31,6 +31,9 @@ const LoginPage = lazy(() => import('@/pages/AuthPages').then((m) => ({ default:
 const RegisterPage = lazy(() =>
   import('@/pages/AuthPages').then((m) => ({ default: m.RegisterPage })),
 );
+const VerifyEmailPage = lazy(() =>
+  import('@/pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })),
+);
 const TicketsPage = lazy(() =>
   import('@/pages/TicketsPage').then((m) => ({ default: m.TicketsPage })),
 );
@@ -139,6 +142,7 @@ const router = createBrowserRouter([
       { path: '/calendar', element: <CalendarPage /> },
       { path: '/login', element: <LoginPage /> },
       { path: '/register', element: <RegisterPage /> },
+      { path: '/verify-email', element: <VerifyEmailPage /> },
       {
         path: '/account/tickets',
         element: (
